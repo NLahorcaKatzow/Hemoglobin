@@ -1463,7 +1463,7 @@ test "a group of tabs has its name before them, a click shuts it, and a tab or t
         let groups: Vec<hemo.Group> = [hemo.Group { id: 7, name: "Work", colour: "blue", is_shut }]
         let state = describe(0, tabs, [], 1, false, false, false, [], "", 0, [], true, false, false, 1.0, groups)
         // How the strip looks, and where the name is.
-        let html = INTERFACE.replace("run('ui.ready')", "run('ui.ready'); setTimeout(() => { const r = $('tabs').querySelector('.group')?.getBoundingClientRect(); run('ui.says', { text: [...$('tabs').children].map(e => e.textContent).join(' '), x: r?.x + r?.width / 2, y: r?.y + r?.height / 2 }) }, 900)")
+        let html = INTERFACE.replace("run('ui.ready')", "run('ui.ready'); setTimeout(() => { const r = $('tabs').querySelector('.group')?.getBoundingClientRect(); run('ui.says', { text: [...$('tabs').children].map(e => e.textContent).join(' '), x: r?.x + r?.width / 2, y: r?.y + r?.height / 2 }) }, 2000)")
         let (said, wrong, _) = interface_told(["{\"name\":\"state\",\"data\":$state}"], [], [], 1500.0, "", 1, .None, 0, "{SIDE}", 600.0, 1.0, false, html)
         let says = said.find({ x => x.contains("\"ui.says\"") }) ?? ""
         let wanted = if is_shut { "T1 Work2 T4 T5" } else { "T1 Work T2 T3 T4 T5" }

@@ -41,7 +41,7 @@ test "tabs of a group stand together, wherever the mouse puts them" {
             b.move_tab(all[2], 1)
             assert groups_of(b, window) == "1[b c d *a] 2[e]"
             b.move_tab(all[2], 4)
-            assert groups_of(b, window) == "1[b d *a] c 2[e]"
+            assert groups_of(b, window) == "1[b d *a] 2[e] c"
             b.move_tab(all[4], 0)
             assert groups_of(b, window) == "2[e] 1[b d *a] c"
             b.leave_group(all[1])

@@ -65,8 +65,7 @@ test "tabs of a group stand together, wherever the mouse puts them" {
             b.close_tab(b.active_in(window))
             b.drop_group(1)
             b.tidy_groups()
-            assert groups_of(b, window).ends_with("2[e] d a c") || groups_of(b, window).contains("2[")
-            assert b.groups().len() == 1
+            assert !groups_of(b, window).contains("1[") && groups_of(b, window).contains("2[") && b.groups().len() == 1
         }
     } }
 }
@@ -90,7 +89,7 @@ test "of a group that is shut only the tab in front shows, and no key leads into
             assert b.active_in(window) == all[0]
             // Unless there is nothing else.
             b.close_tab(all[0])
-            assert [all[1], all[2]].contains(b.active_in(window))
+            assert b.active_in(window) == all[1] || b.active_in(window) == all[2]
         }
     } }
 }

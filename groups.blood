@@ -68,7 +68,8 @@ pub fn Browser.group_tab(mut b: Browser, id: u32, into: u32) -> u32 needs { Mach
         for g in b.profile.groups { last = std.num.max(last, g.id) }
         if last.to_u64() >= MOST_GROUP { return 0 }
         group = last + 1
-        b.profile.groups.push(Group { id: group, colour: (TINTS[..].find({ c => !colours.contains(c) }) ?? TINTS[0]).clone() })
+        let free = [c.clone() for c in TINTS if !colours.contains(c)]
+        b.profile.groups.push(Group { id: group, colour: if free.is_empty() { TINTS[0].clone() } else { free[0].clone() } })
         b.set_group(t, group)
     } else if b.tabs[t].group != group {
         let end: Option<u64> = .None

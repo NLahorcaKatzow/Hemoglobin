@@ -1455,3 +1455,37 @@ test "how the desktop looks" {
         assert Look.now(none) == Look { dark: true, still: true }
     }
 }
+
+test "a group of tabs has its name before them, a click shuts it, and a tab or the whole group goes along with the mouse" {
+    let tabs = [hemo.Tab { id, page: 1, live: 1, url: "https://$id.example/", title: "T$id", session: Map.new(), told: Set.new(), group: if id == 2 || id == 3 { 7 } else { 0 } } for id in 1..=5u32]
+    let missing = ""
+    for is_shut in [false, true] {
+        let groups: Vec<hemo.Group> = [hemo.Group { id: 7, name: "Work", colour: "blue", is_shut }]
+        let state = describe(0, tabs, [], 1, false, false, false, [], "", 0, [], true, false, false, 1.0, groups)
+        // How the strip looks, and where the name is.
+        let html = INTERFACE.replace("run('ui.ready')", "run('ui.ready'); setTimeout(() => { const r = $('tabs').querySelector('.group')?.getBoundingClientRect(); run('ui.says', { text: [...$('tabs').children].map(e => e.textContent).join(' '), x: r?.x + r?.width / 2, y: r?.y + r?.height / 2 }) }, 900)")
+        let (said, wrong, _) = interface_told(["{\"name\":\"state\",\"data\":$state}"], [], [], 1500.0, "", 1, .None, 0, "{SIDE}", 600.0, 1.0, false, html)
+        let says = said.find({ x => x.contains("\"ui.says\"") }) ?? ""
+        let wanted = if is_shut { "T1 Work2 T4 T5" } else { "T1 Work T2 T3 T4 T5" }
+        if wrong != "" || !says.contains(wanted) { missing.push("$wrong$says\n"); continue }
+        let at = std.json.Value.parse(says)?.get("params")?
+        let chip = ((at.get("x")?.as_f64() ?? 0.0).to_f32(), (at.get("y")?.as_f64() ?? 0.0).to_f32())
+        let news: Vec<str> = ["{\"name\":\"state\",\"data\":$state}"]
+        let first = (40.0f32, chip.1)
+        let cases: Vec<(Vec<(f32, f32)>, str)> = [
+            ([chip], "\"ui.fold_group\",\"params\":{\"id\":7,\"on\":${!is_shut}}"),
+            ([first, (chip.0 - 6.0, chip.1), chip], "\"ui.group\",\"params\":{\"tab\":1,\"to\":7}"),
+            ([chip, (chip.0 - 20.0, chip.1), first], "\"ui.move_group\",\"params\":{\"id\":7,\"tab\":1,\"after\":false}"),
+        ]
+        for (places, wanted) in cases {
+            let (asked, wrong, _) = interface_told(news, [], places, 1000.0, "", 0)
+            if wrong != "" || !asked.any({ x => x.contains(wanted) }) { missing.push("$is_shut $wrong$wanted\n") }
+        }
+        // The one that is dragged shuts nothing.
+        if interface_told(news, [], [chip, (chip.0 - 20.0, chip.1), first], 1000.0, "", 0).0.any({ x => x.contains("ui.fold_group") }) { missing.push("$is_shut shuts\n") }
+        // Its menu has a field for the name, in which somebody can type right away.
+        let (asked, wrong, _) = interface_told(news, [], [chip, chip], 1000.0, "", 0, .None, 2)
+        if wrong != "" || asked.any({ x => x.contains("ui.fold_group") }) { missing.push("$is_shut menu $wrong\n") }
+    }
+    assert missing == ""
+}

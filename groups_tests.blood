@@ -1,0 +1,134 @@
+/// Groups of tabs, as somebody in front of a window has them.
+namespace hemo
+
+/// The tabs of a window: those of a group in brackets behind its number, with a `-` if it is shut, and a star at the one with the keyboard.
+priv fn groups_of(b: Browser, window: u32) -> str {
+    let (out, last): (Vec<str>, u32) = ([], 0)
+    for id in b.strip(window) {
+        let t = b.tab(id) ?? continue
+        let (group, name) = (b.tabs[t].group, "${if id == b.active_in(window) { "*" } else { "" }}${name_of("", b.tabs[t].url)}")
+        if group != last && last != 0 { out[out.len() - 1] = "${out[out.len() - 1]}]" }
+        if group != last && group != 0 { name = "$group${if b.profile.groups.any({ g => g.id == group && g.is_shut }) { "-" } else { "" }}[$name" }
+        out.push(name)
+        last = group
+    }
+    if last != 0 { out[out.len() - 1] = "${out[out.len() - 1]}]" }
+    std.text.join(out, " ")
+}
+
+priv fn Browser.five(mut b: Browser) -> Vec<u32> needs { Machine } {
+    let out: Vec<u32> = []
+    for name in ["a", "b", "c", "d", "e"] {
+        let url = "https://$name.example/$name"
+        let (id, _) = b.pretend_tab(url)
+        b.tabs[b.tab(id) ?? 0].arrive(.Push, url, .None, 1)
+        out.push(id)
+    }
+    out
+}
+
+test "tabs of a group stand together, wherever the mouse puts them" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sockets, Paper, std.tasks.PoolTasks } { provide { std.sys.Env.Test } {
+        with_lab(true) { mut b =>
+            let (window, all) = (b.front(), b.five())
+            b.select(all[0])
+            assert b.group_tab(all[1], 0) == 1 && groups_of(b, window) == "*a 1[b] c d e"
+            // Others come to its end, from both sides.
+            assert b.group_tab(all[3], 1) == 1 && b.group_tab(all[0], 1) == 1 && groups_of(b, window) == "1[b d *a] c e"
+            assert b.group_tab(all[4], 0) == 2 && groups_of(b, window) == "1[b d *a] c 2[e]" && b.groups()[0].colour != b.groups()[1].colour
+            assert b.group_tab(all[2], 7) == 0 && b.group_tab(999, 1) == 0
+            // Among them it is one of them, and beside them it isn't. The last one of a group takes that along.
+            b.move_tab(all[2], 1)
+            assert groups_of(b, window) == "1[b c d *a] 2[e]"
+            b.move_tab(all[2], 4)
+            assert groups_of(b, window) == "1[b d *a] c 2[e]"
+            b.move_tab(all[4], 0)
+            assert groups_of(b, window) == "2[e] 1[b d *a] c"
+            b.leave_group(all[1])
+            assert groups_of(b, window) == "2[e] 1[d *a] b c"
+            // A whole group goes past a tab, and past all of another group.
+            b.move_group(1, all[1], true)
+            assert groups_of(b, window) == "2[e] b 1[d *a] c"
+            b.move_group(2, all[3], true)
+            assert groups_of(b, window) == "b 1[d *a] 2[e] c"
+            b.move_group(2, all[3], false)
+            assert groups_of(b, window) == "b 2[e] 1[d *a] c"
+            // What somebody opens from one of them is in there, and an empty tab at the end is not.
+            let link = b.open_tab("about:blank", false, 0, all[3], window)
+            assert b.tabs[b.tab(link) ?? 0].group == 1
+            b.close_tab(link)
+            let empty = b.open_tab("about:blank", false, 0, 0, window)
+            assert b.tabs[b.tab(empty) ?? 9].group == 0
+            b.close_tab(empty)
+            b.new_in_group(2)
+            assert b.tabs[b.tab(b.active_in(window)) ?? 9].group == 2
+            b.close_tab(b.active_in(window))
+            b.drop_group(1)
+            b.tidy_groups()
+            assert groups_of(b, window).ends_with("2[e] d a c") || groups_of(b, window).contains("2[")
+            assert b.groups().len() == 1
+        }
+    } }
+}
+
+test "of a group that is shut only the tab in front shows, and no key leads into it" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sockets, Paper, std.tasks.PoolTasks } { provide { std.sys.Env.Test } {
+        with_lab(true) { mut b =>
+            let (window, all) = (b.front(), b.five())
+            let _ = b.group_tab(all[1], 0)
+            let _ = b.group_tab(all[2], 1)
+            b.select(all[0])
+            b.fold_group(1, true)
+            assert groups_of(b, window) == "*a 1-[b c] d e" && b.reach(window) == [all[0], all[3], all[4]]
+            b.select(all[2])
+            assert b.reach(window) == [all[0], all[2], all[3], all[4]]
+            // Whoever closes the one beside it doesn't land in there.
+            b.select(all[3])
+            b.close_tab(all[3])
+            assert b.active_in(window) == all[4]
+            b.close_tab(all[4])
+            assert b.active_in(window) == all[0]
+            // Unless there is nothing else.
+            b.close_tab(all[0])
+            assert [all[1], all[2]].contains(b.active_in(window))
+        }
+    } }
+}
+
+test "groups come back after a restart, with a closed tab, and go to another window" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sockets, Paper, std.tasks.PoolTasks } { provide { std.sys.Env.Test } {
+        with_lab(true) { mut b =>
+            let (window, all) = (b.front(), b.five())
+            for id in [all[1], all[2]] { let _ = b.group_tab(id, if id == all[1] { 0 } else { 1 }) }
+            b.change_group(1, " My\n work  ", "green")
+            b.change_group(1, "My work", "nothing")
+            b.select(all[0])
+            b.close_tab(all[2])
+            assert groups_of(b, window) == "*a 1[b] d e"
+            b.reopen()
+            assert groups_of(b, window) == "a 1[b *c] d e"
+            b.fold_group(1, true)
+            b.select(all[0])
+            b.save_tabs()
+            b.let_keep()
+            let text = std.sys.Fs.read_text("${b.profile.folder}/groups") ?? ""
+            assert text == "1 green shut My work\n" && text_of_groups(groups_in(text)) == text
+            b.closed = b.profile.past_tabs()
+            b.tabs = []
+            b.fronts[b.front_at(window)].active = 0
+            b.reopen_last()
+            assert groups_of(b, window) == "*a 1-[b c] d e"
+            b.move_group_out(1)
+            let other = b.front_to_back().find({ id => id != window }) ?? 0
+            assert groups_of(b, window) == "*a d e" && groups_of(b, other).starts_with("1-[") && b.strip(other).len() == 2
+            // It is all that this window has.
+            b.move_group_out(1)
+            assert b.windows() == 2
+        }
+    } }
+}
+
+test "no line in the file of groups breaks it" {
+    let all = groups_in("1 blue open A  b\n2 blue shut\n2 red open twice\n0 red open none\nx red open\n3 mauve open C\n\n99999999999 red open far\n")
+    assert [(g.id, g.name.clone(), g.is_shut) for g in all] == [(1u32, "A b", false), (2u32, "", true)]
+}

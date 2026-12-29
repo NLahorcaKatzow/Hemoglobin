@@ -240,17 +240,23 @@ fn Browser.let_go(mut b: Browser, t: u64) {
     if b.tabs[t].space == EVERYWHERE { b.tabs[t].space = b.space_of(b.tabs[t].window) }
 }
 
-/// Those with a place at the side stand before all others in the strip, in the order of that, and those of a row together. So the keys go through them as somebody
-/// sees them.
+/// Those with a place at the side stand before all others in the strip, in the order of that, and those of a group and those of a row together. So the keys go
+/// through them as somebody sees them.
 fn Browser.sort_tabs(mut b: Browser) {
-    if b.sorts_later || !b.tabs.any({ t => t.row != 0 }) && (!b.keeps() || !b.tabs.any({ t => t.home != "" })) { return }
+    if b.sorts_later || !b.tabs.any({ t => t.row != 0 || t.group != 0 }) && (!b.keeps() || !b.tabs.any({ t => t.home != "" })) { return }
     let places = if b.keeps() { b.places_at_side() } else { [] }
-    let ranks: Vec<(u64, u64)> = [(if b.tabs[i].home == "" { std.u64.MAX } else { places.find_index({ p => p.0 == b.tabs[i].space && p.1 == b.tabs[i].home }) ?? std.u64.MAX }, i) for i in 0..b.tabs.len()]
-    let firsts = [(if x.row == 0 { std.u64.MAX } else { b.tabs.find_index({ y => y.row == x.row && y.window == x.window }) ?? std.u64.MAX }) for x in b.tabs]
-    js.sort_by(mut ranks, { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else if std.num.min(firsts[a.1], a.1) != std.num.min(firsts[b.1], b.1) { std.num.min(firsts[a.1], a.1).cmp(std.num.min(firsts[b.1], b.1)) } else { a.1.cmp(b.1) } })
+    let ranks: Vec<(u64, u64, u64, u64)> = []
+    for i in 0..b.tabs.len() {
+        let (home, space, row, group, window) = (b.tabs[i].home.clone(), b.tabs[i].space, b.tabs[i].row, b.tabs[i].group, b.tabs[i].window)
+        // Those of a row are in the same group, so it has its place in there.
+        let first = if row == 0 { i } else { b.tabs.find_index({ y => y.row == row && y.window == window }) ?? i }
+        let head = if group == 0 { first } else { b.tabs.find_index({ y => y.group == group && y.window == window }) ?? i }
+        ranks.push((if home == "" { std.u64.MAX } else { places.find_index({ p => p.0 == space && p.1 == home }) ?? std.u64.MAX }, head, first, i))
+    }
+    js.sort_by(mut ranks, { a, b => if a.0 != b.0 { a.0.cmp(b.0) } else if a.1 != b.1 { a.1.cmp(b.1) } else if a.2 != b.2 { a.2.cmp(b.2) } else { a.3.cmp(b.3) } })
     let old: Vec<Option<Tab>> = []
     for t in move std.mem.take(mut b.tabs) { old.push(.Some(t)) }
-    for (_, i) in ranks { if move std.mem.replace(mut old[i], .None) is .Some(t) { b.tabs.push(t) } }
+    for (_, _, _, i) in ranks { if move std.mem.replace(mut old[i], .None) is .Some(t) { b.tabs.push(t) } }
 }
 
 /// Keeps the page of a tab, or what has this address or is this folder, in a folder of the side or of the bar, before something else there or at its end. `from`:
@@ -267,6 +273,7 @@ pub fn Browser.pin(mut b: Browser, tab: u32, what: str, into: str, before: str, 
             // There can be another one in this window that stands for it already.
             for i in 0..b.tabs.len() { if b.tabs[i].window == b.tabs[t].window && b.tabs[i].home == what && b.tabs[i].space == space { b.let_go(i) } }
             b.tabs[t].home = what.clone()
+            b.tabs[t].group = 0
             b.tabs[t].space = space
         }
     }
@@ -388,7 +395,7 @@ pub fn Browser.unclear(mut b: Browser, window: u32) needs { Machine } {
     for _ in 0..std.mem.replace(mut b.cleared, 0) {
         let .Some((p, at)) = (try b.closed.pop()).ok() else { break }
         let id = b.open_past(p, false, 0, window)
-        b.move_tab(id, at)
+        b.move_tab(id, at, false)
         if p.was_shown { first = id }
     }
     b.sorts_later = false

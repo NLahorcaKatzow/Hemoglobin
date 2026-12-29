@@ -173,13 +173,14 @@ test "whoever updates keeps their tabs, whichever version wrote them" {
     let a = "011268747470733a2f2f612e6578616d706c652f014100008040000101"
     let b = "011268747470733a2f2f622e6578616d706c652f014200000000000100"
     let home = "1268747470733a2f2f612e6578616d706c652f"
-    // Up to 0.3.4, 0.4.0, 0.4.1 and now. If the last one fails, PAST_FORMAT has to be another, and what is here now one more that is read.
-    let all = ["0102$a$b", "0202$a${home}07${b}0000", "0202$a${home}0705f02e${b}000005a01f", "0302$a${home}0705f02e${b}000005a01f"]
+    // Up to 0.3.4, 0.4.0, 0.4.1, 0.7.1 and now. If the last one fails, PAST_FORMAT has to be another, and what is here now one more that is read.
+    let all = ["0102$a$b", "0202$a${home}07${b}0000", "0202$a${home}0705f02e${b}000005a01f", "0302$a${home}0705f02e${b}000005a01f", "6502$a${home}0705f02e00${b}000005a01f09"]
     for i in 0..all.len() {
         let read = past_in(std.enc.hex_decode_vec(all[i]) ?? []) ?? []
         assert ["${t.visits[0].0} ${t.visits[0].1} ${t.visits[0].2 == 4.0} ${t.was_open} ${t.was_shown}" for t in read] == ["https://a.example/ A true true true", "https://b.example/ B false true false"]
         assert (read[0].home.clone(), read[0].space) == (if i == 0 { ("", 0u32) } else { ("https://a.example/", 7u32) })
         assert [(t.row, t.part) for t in read] == (if i < 2 { [(0u32, PART), (0u32, PART)] } else { [(5u32, 6000u32), (5u32, 4000u32)] })
+        assert [t.group for t in read] == (if i + 1 < all.len() { [0u32, 0] } else { [0u32, 9] })
         if i + 1 == all.len() { assert hex(pack(PastTabs { format: PAST_FORMAT, list: read.clone() })) == all[i] }
     }
     assert past_in([1, 2, 3]).is_none() && past_in([3, 0]) is .Some(x) && x.is_empty()
@@ -263,7 +264,7 @@ test "whatever somebody does with tabs, folders and spaces, each tab has its pla
                 let is_even = r.below(2) == 0
                 let had = [address_in(x) for x in b.profile.stars if can_star(address_in(x))]
                 let home = if b.tab(tab) is .Some(t) { b.tabs[t].home.clone() } else { "" }
-                let deed = r.below(34)
+                let deed = r.below(43)
                 // Spaces only show at the side.
                 if !b.has_side && deed >= 16 && deed <= 21 { continue }
                 match deed {
@@ -295,6 +296,13 @@ test "whatever somebody does with tabs, folders and spaces, each tab has its pla
                     29 => b.reopen()
                     30 => b.duplicate(tab)
                     31 | 32 => b.select(tab)
+                    34 | 35 => { let _ = b.group_tab(tab, 0) }
+                    36 | 37 => { let _ = b.group_tab(tab, if b.tab(next) is .Some(t) { b.tabs[t].group } else { 77 }) }
+                    38 => b.leave_group(tab)
+                    39 => b.fold_group(1 + r.below(5).to_u32(), is_even)
+                    40 => b.move_group(1 + r.below(5).to_u32(), next, is_even)
+                    41 => if is_even { b.move_group_out(1 + r.below(5).to_u32()) } else { b.new_in_group(1 + r.below(5).to_u32()) }
+                    42 => if is_even { b.drop_group(1 + r.below(5).to_u32()) } else { b.change_group(1 + r.below(5).to_u32(), name, "sky") }
                     _ => {
                         // Another program writes the file.
                         let lines = [if r.below(3) == 0 { "[${folders[r.below(folders.len())]}]" } else { "https://a.example/${r.below(6)} T" } for _ in 0..r.below(9)]
@@ -311,6 +319,12 @@ test "whatever somebody does with tabs, folders and spaces, each tab has its pla
                 for f in b.fronts { assert b.profile.spaces.any({ x => x.id == f.space }) && (f.active == 0 || b.tabs.any({ t => t.id == f.active && t.window == f.id })) }
                 for f in b.fronts { if b.tab(f.active) is .Some(t) { assert b.tabs[t].agent != 0 || b.is_here(t) } }
                 assert b.pages_beside(window).len() <= MOST_BESIDE && b.pages_beside(window).all({ x => x.2 >= 1.0 })
+                // The tabs of a group are in one window and one space, and nothing stands between them.
+                for g in b.profile.groups {
+                    let mine = [i for i in 0..b.tabs.len() if b.tabs[i].group == g.id]
+                    for k in 1..mine.len() { assert mine[k] == mine[k - 1] + 1 && b.tabs[mine[k]].window == b.tabs[mine[0]].window && b.tabs[mine[k]].space == b.tabs[mine[0]].space }
+                    for i in mine { assert b.tabs[i].home == "" && b.tabs[i].agent == 0 }
+                }
                 let _ = side_of(b, window)
             }
         }

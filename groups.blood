@@ -1,0 +1,178 @@
+/// Groups of tabs: some that stand together in the strip of a window, with a name and a colour. One that is shut shows only its name, and the tab with the keyboard
+/// if that is in it. The file `groups` of the profile has a line for each: its number, its colour, `shut` or `open`, and its name. Which tabs are in it the file
+/// `tabs` says.
+namespace hemo
+
+pub struct Group {
+    pub id: u32
+    pub name: str = ""
+    pub colour: str = "grey"
+    pub is_shut: bool = false
+}
+
+/// `ui/interface.blood` has what they look like.
+priv const TINTS: [str; 9] = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"]
+/// The interface sends numbers as `f32`, which has all whole ones up to this.
+priv const MOST_GROUP: u64 = 16_000_000
+
+fn groups_in(text: str) -> Vec<Group> {
+    let out: Vec<Group> = []
+    for line in text.lines() {
+        let words = line.split_whitespace()
+        if words.len() < 3 || !TINTS[..].any({ c => c == words[1] }) { continue }
+        let id = std.num.parse_u64(words[0]) ?? continue
+        if id == 0 || id > MOST_GROUP || out.len() == MAX_TABS || out.any({ g => g.id.to_u64() == id }) { continue }
+        out.push(Group { id: id.to_u32(), colour: words[1].clone(), is_shut: words[2] == "shut", name: std.text.join(words.slice(3, words.len()), " ") })
+    }
+    out
+}
+
+fn text_of_groups(all: Vec<Group>) -> str { std.text.join(["${g.id} ${g.colour} ${if g.is_shut { "shut" } else { "open" }} ${g.name}\n" for g in all], "") }
+
+pub fn Browser.groups(b: Browser) -> Vec<Group> { b.profile.groups.clone() }
+
+/// What stays at the side has a place of its own, and the tabs of agents belong to them.
+priv fn Browser.may_group(b: Browser, t: u64) -> bool { b.tabs[t].home == "" && b.tabs[t].agent == 0 }
+
+/// Whether a tab is out of sight because its group is shut.
+fn Browser.is_folded(b: Browser, t: u64) -> bool {
+    let group = b.tabs[t].group
+    group != 0 && b.profile.groups.any({ g => g.id == group && g.is_shut }) && !b.shows_at(b.front_at(b.tabs[t].window), t)
+}
+
+/// The tabs that somebody sees in the strip, from the first to the last: the keys go through these.
+pub fn Browser.reach(b: Browser, window: u32) -> Vec<u32> { [b.tabs[t].id for t in 0..b.tabs.len() if b.tabs[t].window == window && b.is_here(t) && !b.is_folded(t)] }
+
+/// Those in a row are in the same one.
+priv fn Browser.set_group(mut b: Browser, t: u64, group: u32) {
+    let (row, window) = (b.tabs[t].row, b.tabs[t].window)
+    b.tabs[t].group = group
+    if row == 0 { return }
+    for x in mut b.tabs { if x.row == row && x.window == window { x.group = group } }
+}
+
+priv fn Browser.groups_changed(mut b: Browser) needs { Machine } {
+    b.sort_tabs()
+    b.save_soon()
+    b.news.push(.Tabs)
+}
+
+/// Puts a tab at the end of a group of its window, or without one into a new group. Answers the number of that, or 0.
+pub fn Browser.group_tab(mut b: Browser, id: u32, into: u32) -> u32 needs { Machine } {
+    let t = b.tab(id) ?? return 0
+    if !b.may_group(t) { return 0 }
+    let (group, window, space) = (into, b.tabs[t].window, b.tabs[t].space)
+    if group == 0 {
+        let colours = [g.colour.clone() for g in b.profile.groups]
+        let last: u32 = 0
+        for g in b.profile.groups { last = std.num.max(last, g.id) }
+        if last.to_u64() >= MOST_GROUP { return 0 }
+        group = last + 1
+        b.profile.groups.push(Group { id: group, colour: (TINTS[..].find({ c => !colours.contains(c) }) ?? TINTS[0]).clone() })
+        b.set_group(t, group)
+    } else if b.tabs[t].group != group {
+        let end: Option<u64> = .None
+        for i in 0..b.tabs.len() { if b.tabs[i].group == group && b.tabs[i].window == window && b.tabs[i].space == space { end = .Some(i) } }
+        let last = end ?? return 0
+        b.set_group(t, group)
+        let x = try b.tabs.remove(t)
+        if move x is .Ok(x) { let _ = try b.tabs.insert(if t < last { last } else { last + 1 }, x) }
+    }
+    b.groups_changed()
+    group
+}
+
+/// It comes right behind the others, so that these stay together.
+pub fn Browser.leave_group(mut b: Browser, id: u32) needs { Machine } {
+    let t = b.tab(id) ?? return
+    let (group, last) = (b.tabs[t].group, t)
+    if group == 0 { return }
+    for i in 0..b.tabs.len() { if b.tabs[i].group == group { last = i } }
+    b.set_group(t, 0)
+    let x = try b.tabs.remove(t)
+    if move x is .Ok(x) { let _ = try b.tabs.insert(last, x) }
+    b.groups_changed()
+}
+
+/// A tab was put somewhere else. Between two of a group it is in that, and away from all others of its own it is in none.
+fn Browser.regroup(mut b: Browser, id: u32) {
+    let t = b.tab(id) ?? return
+    if !b.may_group(t) { return }
+    let (own, window, space) = (b.tabs[t].group, b.tabs[t].window, b.tabs[t].space)
+    let mine = [i for i in 0..b.tabs.len() if b.tabs[i].window == window && b.tabs[i].space == space && b.may_group(i)]
+    let at = mine.find_index({ i => i == t }) ?? return
+    let before = if at > 0 { b.tabs[mine[at - 1]].group } else { 0 }
+    let after = if at + 1 < mine.len() { b.tabs[mine[at + 1]].group } else { 0 }
+    if before != 0 && before == after { b.set_group(t, before) }
+    else if own != 0 && before != own && after != own && mine.any({ i => i != t && b.tabs[i].group == own }) { b.set_group(t, 0) }
+}
+
+pub fn Browser.change_group(mut b: Browser, id: u32, name: str, colour: str) needs { Machine } {
+    let i = b.profile.groups.find_index({ g => g.id == id }) ?? return
+    b.profile.groups[i].name = cut(std.text.join(one_line(name).split_whitespace(), " "), 60)
+    if TINTS[..].any({ c => c == colour }) { b.profile.groups[i].colour = colour.clone() }
+    b.groups_changed()
+}
+
+/// Shuts a group, or opens it.
+pub fn Browser.fold_group(mut b: Browser, id: u32, on: bool) needs { Machine } {
+    let i = b.profile.groups.find_index({ g => g.id == id }) ?? return
+    b.profile.groups[i].is_shut = on
+    b.groups_changed()
+}
+
+/// Its tabs stay where they are.
+pub fn Browser.drop_group(mut b: Browser, id: u32) needs { Machine } {
+    if id == 0 { return }
+    for x in mut b.tabs { if x.group == id { x.group = 0 } }
+    b.groups_changed()
+}
+
+/// Opens an empty tab at the end of a group.
+pub fn Browser.new_in_group(mut b: Browser, id: u32) needs { Machine } {
+    let (last, window) = (0u32, 0u32)
+    for x in b.tabs { if id != 0 && x.group == id { last = x.id; window = x.window } }
+    if last != 0 { let _ = b.open_tab("about:blank", true, 0, last, window) }
+}
+
+/// Puts a whole group before or behind a tab of its window. If that is in another group, `sort_tabs` keeps that one together.
+pub fn Browser.move_group(mut b: Browser, id: u32, tab: u32, is_after: bool) needs { Machine } {
+    let at = b.tab(tab) ?? return
+    let block = [i for i in 0..b.tabs.len() if id != 0 && b.tabs[i].group == id]
+    if block.is_empty() || block.contains(at) || b.tabs[block[0]].window != b.tabs[at].window { return }
+    let order: Vec<u64> = []
+    for i in 0..b.tabs.len() {
+        if block.contains(i) { continue }
+        if i == at && !is_after { for k in block { order.push(k) } }
+        order.push(i)
+        if i == at && is_after { for k in block { order.push(k) } }
+    }
+    let old: Vec<Option<Tab>> = []
+    for t in move std.mem.take(mut b.tabs) { old.push(.Some(t)) }
+    for i in order { if move std.mem.replace(mut old[i], .None) is .Some(t) { b.tabs.push(t) } }
+    b.groups_changed()
+}
+
+/// Gives a group a window of its own, unless it is all that is in this one.
+pub fn Browser.move_group_out(mut b: Browser, id: u32) needs { Machine } {
+    let all = [t.id for t in b.tabs if id != 0 && t.group == id]
+    if all.is_empty() { return }
+    let first = b.tab(all[0]) ?? return
+    let from = b.tabs[first].window
+    if !b.tabs.any({ t => t.window == from && t.group != id }) { return }
+    let shown = b.active_in(from)
+    let to = b.add_front(.None)
+    let k = b.front_at(to)
+    b.fronts[k].is_apart = true
+    for n in 0..all.len() { if b.carry_over(all[n], to, n) && b.tab(all[n]) is .Some(t) { b.tabs[t].group = id } }
+    b.select(if all.contains(shown) { shown } else { all[0] })
+    b.fit_all()
+    b.groups_changed()
+}
+
+/// Forgets those without a tab, also among the closed ones, which would come back to theirs.
+fn Browser.tidy_groups(mut b: Browser) {
+    let used = [t.group for t in b.tabs]
+    for (p, _) in b.closed { used.push(p.group) }
+    b.profile.groups.retain({ g => used.contains(g.id) })
+}

@@ -117,6 +117,31 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
     .tab[aria-selected=true]:hover button { display: grid; margin-left: -2px; }
     .sound { pointer-events: none; }
 }
+/* Groups of tabs: the name of each stands before its tabs, and a line in its colour below them, or beside them at the side. */
+[data-tint=grey] { --tint: light-dark(#666a70, #b4b8be); }
+[data-tint=blue] { --tint: light-dark(#2f66c4, #8ab2f5); }
+[data-tint=red] { --tint: light-dark(#b93a3a, #f09a92); }
+[data-tint=yellow] { --tint: light-dark(#8c6a00, #e6c65c); }
+[data-tint=green] { --tint: light-dark(#3c7a3c, #8cc98c); }
+[data-tint=pink] { --tint: light-dark(#b03a78, #f29ac6); }
+[data-tint=purple] { --tint: light-dark(#7b4fb5, #c5a2f0); }
+[data-tint=cyan] { --tint: light-dark(#1f7a85, #7fcfd9); }
+[data-tint=orange] { --tint: light-dark(#b3541e, #f2ac78); }
+.group { flex: none; box-sizing: border-box; min-width: 22px; max-width: 180px; height: 21px; margin: 4px 3px 0; padding: 0 8px; border-radius: 7px; background: var(--tint); color: light-dark(white, #14110f); line-height: 21px; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.group:hover { filter: brightness(1.08); }
+.group small { font-size: 11px; margin-left: 6px; opacity: 0.85; }
+.group small:first-child { margin-left: 0; }
+.group:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+#tabs .tab[data-tint] { border-bottom: 2px solid var(--tint); }
+.side #tabs .tab[data-tint] { border-bottom: 0; border-left: 3px solid var(--tint); border-radius: 0 8px 8px 0; }
+.side .group { width: 100%; max-width: none; height: 26px; margin: 4px 0 0; line-height: 26px; text-align: left; }
+#menu .naming { padding: 6px 8px 8px; }
+#menu .naming .names { display: block; box-sizing: border-box; width: 100%; height: 28px; margin: 0; }
+#menu:has(.names) .row:hover { background: var(--hover); }
+.tints { display: flex; gap: 2px; margin-top: 8px; }
+.tints button { width: 24px; height: 24px; display: grid; place-items: center; }
+.tints button::before { content: ''; width: 14px; height: 14px; border-radius: 50%; background: var(--tint); }
+.tints [aria-checked=true] { background: var(--pick); box-shadow: inset 0 0 0 1px var(--ink); }
 /* Bookmarks below the address, for whoever has the tabs above the page. */
 #shelf { display: flex; gap: 2px; height: 31px; padding: 0 6px 4px; overflow: hidden; }
 #shelf > * { flex: none; margin: 0; padding: 0 8px; border-radius: 7px; line-height: 27px; }
@@ -996,7 +1021,7 @@ const root = document.documentElement, is_private = root.classList.contains('pri
 const on_mac = 'Ctrl+' !== 'Ctrl' + '+'
 root.classList.toggle('mac', on_mac)
 
-let state = { tabs: [], active: 0 }
+let state = { tabs: [], groups: [], active: 0 }
 /// Icons by tab, as `data:` addresses. They come on their own, since they are large and change seldom.
 const icons = new Map()
 const tab = () => state.tabs.find(t => t.id === state.active)
@@ -1156,19 +1181,32 @@ const name_of = t => t.title || (short(t.url) || short(t.to)).replace('http://',
 const set_at = (list, i, e) => { if (list.children[i] !== e) list.insertBefore(e, list.children[i] ?? null) }
 
 function draw_tabs() {
-    const list = $('tabs'), old = new Map([...list.children].map(e => [e.dataset.id, e])), mine = in_list()
+    const list = $('tabs'), old = new Map([...list.children].map(e => [e.dataset.id ?? 'group ' + e.dataset.group, e])), mine = in_list(), named = new Set()
+    let place = 0
     mine.forEach((t, i) => {
+        const g = group_of(t)
+        if (g && !named.has(g.id)) {
+            const key = 'group ' + g.id, chip = old.get(key) ?? new_chip(g.id)
+            named.add(g.id)
+            old.delete(key)
+            dress_chip(chip, g, mine.filter(x => x.group === g.id).length)
+            set_at(list, place++, chip)
+        }
+        if (is_folded(t)) return
         const e = old.get(String(t.id)) ?? new_row()
         e.dataset.id = t.id
         old.delete(String(t.id))
-        set_at(list, i, e)
+        set_at(list, place++, e)
+        if (g) e.dataset.tint = g.colour
+        else e.removeAttribute('data-tint')
         // With its place, as Orca leaves out what is called like the page.
         const all = row_of(t), row = all.filter(x => mine.includes(x)), n = row.length, others = all.filter(x => x !== t).map(name_of).join(', ')
-        dress(e, t, name_of(t), (others ? `, beside ${others}` : '') + (mine.length > 1 ? `, ${i + 1} of ${mine.length}` : ''))
+        dress(e, t, name_of(t), (others ? `, beside ${others}` : '') + (g ? `, in the group ${group_name(g)}` : '') + (mine.length > 1 ? `, ${i + 1} of ${mine.length}` : ''))
         for (const [name, on] of [['part', n > 1], ['first', n > 1 && row[0] === t], ['last', n > 1 && row[n - 1] === t], ['many', n > 2], ['shows', others && all.includes(tab())]]) e.classList.toggle(name, !!on)
         e.style.setProperty('--parts', n)
     })
     for (const e of old.values()) e.remove()
+    name_new()
     draw_kept()
     // One that went behind the window comes back as it was.
     for (const kept of [icons, drafts]) for (const id of kept.keys()) if (![...state.tabs, ...behind].some(t => t.id === id)) kept.delete(id)
@@ -1438,6 +1476,117 @@ pull.onkeydown = e => {
     if (step) e.preventDefault(), widen(width() + step), keep_side()
 }
 
+// --- Groups of tabs ---
+
+const TINTS = ['grey', 'blue', 'red', 'yellow', 'green', 'pink', 'purple', 'cyan', 'orange']
+const group_of = t => t?.group ? state.groups.find(g => g.id === t.group) : undefined
+const group_name = g => g.name ? `“${g.name.slice(0, 30)}”` : `without a name (${g.colour})`
+/// Of a group that is shut only the tabs show that are in front.
+const is_folded = t => !!group_of(t)?.shut && t.id !== state.active && !row_of(tab()).includes(t)
+/// What stands before the tabs of a group. A click shuts it or opens it.
+const new_chip = id => {
+    const e = make('div', { className: 'group', tabIndex: -1 })
+    e.dataset.group = id
+    e.setAttribute('role', 'button')
+    return e
+}
+function dress_chip(e, g, count) {
+    const now = JSON.stringify([g, count])
+    if (e.now === now) return
+    e.now = now
+    e.dataset.tint = g.colour
+    e.replaceChildren(g.name, ...g.shut ? [make('small', { textContent: count })] : [])
+    e.title = `${g.name || 'A group without a name'}, ${count === 1 ? 'one tab' : `${count} tabs`}`
+    e.setAttribute('aria-label', `Group ${group_name(g)}, ${count === 1 ? 'one tab' : `${count} tabs`}`)
+    e.setAttribute('aria-expanded', !g.shut)
+}
+const fold_group = g => g && run('ui.fold_group', { id: g.id, on: !g.shut })
+const chip_group = e => state.groups.find(g => g.id === +e?.dataset.group)
+/// The group that was made right now, whose name somebody writes next.
+let to_name = 0
+function name_new() {
+    const e = to_name && $('tabs').querySelector(`[data-group="${to_name}"]`)
+    if (!e) return
+    to_name = 0
+    // Not while the strip is being drawn.
+    setTimeout(() => {
+        const g = chip_group(e)
+        if (!g || !e.isConnected) return
+        e.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        const r = e.getBoundingClientRect()
+        group_menu(g, r.x, r.bottom + 4)
+    })
+}
+async function group_anew(id) {
+    to_name = await run('ui.group', { tab: id, to: 0 })
+    name_new()
+}
+/// The rows of the menu of a tab that are about groups.
+function ways_to_group(t) {
+    if (t.home || t.agent?.is === 'own') return []
+    const others = state.groups.filter(g => g.id !== t.group && state.tabs.some(x => x.group === g.id && x.space === t.space)).slice(0, 8)
+    return [
+        ['Add to a new group', '', () => group_anew(t.id)],
+        ...others.map(g => [`Into the group ${group_name(g)}`, '', () => run('ui.group', { tab: t.id, to: g.id })]),
+        ...group_of(t) ? [['Out of its group', '', () => run('ui.leave_group', { tab: t.id })]] : [],
+        null,
+    ]
+}
+function group_menu(g, x, y) {
+    const all = state.tabs.filter(t => t.group === g.id), name = make('input', { className: 'names', value: g.name, placeholder: 'Name of the group', ariaLabel: 'Name of the group', maxLength: 60, spellcheck: false })
+    let colour = g.colour
+    const change = () => run('ui.change_group', { id: g.id, name: name.value, colour })
+    const tints = make('div', { className: 'tints', ariaLabel: 'Colour' }, ...TINTS.map(c => {
+        const e = make('button', { title: c, ariaLabel: c, onclick: () => {
+            colour = c
+            for (const o of tints.children) o.setAttribute('aria-checked', o === e)
+            change()
+        } })
+        e.dataset.tint = c
+        e.setAttribute('role', 'radio')
+        e.setAttribute('aria-checked', c === colour)
+        return e
+    }))
+    tints.setAttribute('role', 'radiogroup')
+    // The arrows up and down lead to the rows below, and Escape ends the menu.
+    tints.onkeydown = e => { if (['Tab', 'Enter', ' '].includes(e.key)) e.stopPropagation() }
+    name.oninput = change
+    name.onkeydown = e => {
+        if (e.key === 'Enter') e.preventDefault(), close_sheet(), to_page()
+        if (!['ArrowDown', 'ArrowUp', 'Escape'].includes(e.key)) e.stopPropagation()
+    }
+    open_menu([
+        make('div', { className: 'naming' }, name, tints),
+        null,
+        ['New tab in this group', '', () => run('ui.new_in_group', { id: g.id })],
+        [g.shut ? 'Open the group' : 'Shut the group', '', () => fold_group(g)],
+        ['Move the group to a new window', '', state.tabs.some(t => t.group !== g.id) && (() => run('ui.move_group_out', { id: g.id }))],
+        null,
+        ['Take the group apart', '', () => run('ui.drop_group', { id: g.id })],
+        ['Close the group', '', () => all.forEach(t => run('ui.close', { tab: t.id }))],
+    ], x, y)
+    name.focus()
+    name.select()
+}
+/// The group that somebody holds with the mouse, and whether it went along by now: then the click that comes is none.
+let grouped = null
+$('tabs').addEventListener('mousedown', e => {
+    const g = !e.button && chip_group(e.target.closest('.group'))
+    if (g) grouped = { id: g.id, x: e.clientX, y: e.clientY, goes: false }
+})
+addEventListener('mouseup', () => setTimeout(() => grouped = null))
+$('tabs').addEventListener('pointermove', e => {
+    if (!grouped || !e.buttons) return
+    grouped.goes ||= Math.hypot(e.clientX - grouped.x, e.clientY - grouped.y) > 5
+    const over = grouped.goes && document.elementFromPoint(e.clientX, e.clientY)?.closest('.tab, .group')
+    if (!over || !$('tabs').contains(over)) return
+    const all = state.tabs, to = all.findIndex(t => over.dataset.id ? t.id === +over.dataset.id : t.group === +over.dataset.group), from = all.findIndex(t => t.group === grouped.id)
+    if (to < 0 || all[to].group === grouped.id) return
+    // As with a tab, only past the middle.
+    const r = over.getBoundingClientRect(), after = to > from, is_past = side ? e.clientY > r.y + r.height / 2 : e.clientX > r.x + r.width / 2
+    if (after === is_past) run('ui.move_group', { id: grouped.id, tab: all[to].id, after })
+})
+
 // --- Pages beside each other ---
 
 const GAP = 8
@@ -1530,6 +1679,8 @@ function close_tab(id) {
 $('tabs').addEventListener('mouseleave', () => $('tabs').style.removeProperty('--most'))
 $('tabs').addEventListener('wheel', e => { if (!side) $('tabs').scrollLeft += e.deltaX || e.deltaY })
 $('tabs').addEventListener('contextmenu', e => {
+    const g = chip_group(e.target.closest('.group'))
+    if (g) return group_menu(g, e.clientX, e.clientY)
     const id = +e.target.closest('.tab')?.dataset.id, at = state.tabs.findIndex(t => t.id === id), t = state.tabs[at]
     if (!t) return
     const others = in_list().filter(x => x !== t), after = in_list().slice(in_list().indexOf(t) + 1)
@@ -1541,6 +1692,7 @@ $('tabs').addEventListener('contextmenu', e => {
         ...row_of(t).length > 1 ? [['Alone again', '', () => run('ui.alone', { tab: id })]] : can_join(t) ? [[BESIDE, '', () => run('ui.beside', { tab: id, to: state.active })]] : [],
         [t.silent ? 'Unmute' : 'Mute', '', () => run('ui.hush', { tab: id, on: !t.silent })],
         null,
+        ...ways_to_group(t),
         ...side && can_star(t) && !is_private ? [['Pin', '', () => run('ui.pin', { tab: id, into: space().root })], ['Make it a favourite', '', () => run('ui.pin', { tab: id, into: FAVES })],
             ...spaces.filter(s => s !== space()).slice(0, 8).map(s => [`Into the space “${s.name.slice(0, 30)}”`, '', () => to_space(id, s)]), null] : [],
         ['Close', id === state.active ? 'Ctrl+W' : '', () => run('ui.close', { tab: id })],
@@ -1560,7 +1712,12 @@ for (const id of ['tabs', 'faves', 'pins']) $(id).addEventListener('pointerdown'
 })
 for (const type of ['pointerup', 'mouseup', 'pointercancel']) addEventListener(type, e => {
     if (leaves && type !== 'pointercancel') run('ui.let_go', { x: e.clientX, y: e.clientY })
-    else if (type !== 'pointercancel') put_down()
+    else if (type !== 'pointercancel') {
+        // Above the page a tab can be let go on the name of a group.
+        const g = !side && dragged !== null && chip_group(document.elementFromPoint(e.clientX, e.clientY)?.closest('.group'))
+        if (g) run('ui.group', { tab: dragged, to: g.id })
+        put_down()
+    }
     let_loose()
     lift(false)
     dragged = grip = null
@@ -1590,7 +1747,7 @@ addEventListener('pointermove', e => {
 })
 /// A tab from somewhere is over this window, or came in: a line shows where it goes. Below the bar it goes nowhere.
 hemo.on('carried', c => {
-    const strip = $('tabs').hidden || side ? $('bar') : $('tabs'), all = [...$('tabs').children].map(e => e.getBoundingClientRect()), { bottom: low, right: far } = strip.getBoundingClientRect()
+    const strip = $('tabs').hidden || side ? $('bar') : $('tabs'), rows = [...$('tabs').querySelectorAll('.tab')], all = rows.map(e => e.getBoundingClientRect()), { bottom: low, right: far } = strip.getBoundingClientRect()
     const is_beside = !c || (side ? c.x > far + 10 : c.y > low + 10), to = is_beside ? -1 : $('tabs').hidden ? all.length : all.filter(r => side ? c.y > r.y + r.height / 2 : c.x > r.x + r.width / 2).length
     const shows = to >= 0 && !c.dropped, zone = c && zone_at(c.x, c.y, carried)
     show_zone(!c?.dropped && zone)
@@ -1599,7 +1756,7 @@ hemo.on('carried', c => {
     $('gap').style.cssText = side ? `left:12px;width:${width() - 24}px;height:2px;top:${to < all.length ? all[Math.max(to, 0)]?.y - 2 : all.at(-1)?.bottom}px` : `left:${to < all.length ? all[Math.max(to, 0)]?.x - 2 : all.at(-1)?.right}px;top:${low - 28}px`
     // Agents' tabs, which the list leaves out, keep their places among the others.
     if (c?.dropped && zone) run('ui.take', { to: -1, beside: zone.beside, left: zone.left })
-    else if (c?.dropped) run('ui.take', { to: to < 0 || to >= all.length ? to < 0 ? to : state.tabs.length : state.tabs.indexOf(in_list()[to]) })
+    else if (c?.dropped) run('ui.take', { to: to < 0 || to >= all.length ? to < 0 ? to : state.tabs.length : state.tabs.findIndex(t => t.id === +rows[to].dataset.id) })
 })
 $('tabs').addEventListener('pointermove', e => {
     if (dragged === null || side) return
@@ -1612,6 +1769,8 @@ $('tabs').addEventListener('pointermove', e => {
     if (to > from ? e.clientX > r.x + r.width / 2 : e.clientX < r.x + r.width / 2) run('move', { tab: dragged, to })
 })
 $('tabs').addEventListener('click', e => {
+    const chip = e.target.closest('.group')
+    if (chip) return grouped?.goes ? undefined : fold_group(chip_group(chip))
     const id = +e.target.closest('.tab')?.dataset.id
     if (e.target.closest('button')) close_tab(id)
     if (e.target.closest('.sound')) run('ui.hush', { tab: id, on: !e.target.closest('.silent') })
@@ -1825,11 +1984,12 @@ $('bar').addEventListener('mouseover', e => {
 })
 /// The arrow keys go through all that is there from the top down.
 $('bar').addEventListener('keydown', e => {
-    const row = e.target
-    if (!row.matches('.tab')) return
-    const all = [...$('bar').querySelectorAll('.tab')], at = all.indexOf(row), is_folder = row.matches('.folder'), id = +row.dataset.id
+    const row = e.target, g = chip_group(row)
+    if (!row.matches('.tab, .group')) return
+    const all = [...$('bar').querySelectorAll('.tab, .group')], at = all.indexOf(row), is_folder = row.matches('.folder'), id = +row.dataset.id
     const to = { [side ? 'ArrowDown' : 'ArrowRight']: all[at + 1], [side ? 'ArrowUp' : 'ArrowLeft']: all[at - 1], Home: all[0], End: all.at(-1) }[e.key]
     if (to) to.focus()
+    else if (g) { if (e.key === 'Enter' || e.key === ' ') fold_group(g); else return }
     else if (e.key === 'Enter' || e.key === ' ') { open_row(row); if (!is_folder) to_page() }
     else if (is_folder && (e.key === 'ArrowRight' && row.k.is_shut || e.key === 'ArrowLeft' && !row.k.is_shut)) open_row(row)
     else if (e.key === 'Delete' && id) run('ui.close', { tab: id })
@@ -2095,7 +2255,8 @@ function put_down() {
     else if (aim.space) {
         if (id && k?.folder !== FAVES) to_space(id, aim.space)
         else run('ui.pin', { what: key, into: aim.space.root, from: k.folder })
-    } else if (into) run('ui.pin', k ? { what: key, into, before, from: k.folder } : { tab: id, into, before })
+    } else if (aim.group) run('ui.group', { tab: id, to: aim.group })
+    else if (into) run('ui.pin', k ? { what: key, into, before, from: k.folder } : { tab: id, into, before })
     else if (!k) {
         if (row_of(state.tabs.find(t => t.id === id)).length > 1) run('ui.alone', { tab: id })
         run('move', { tab: id, to })
@@ -2142,9 +2303,11 @@ function aim_at(x, y) {
         const e = [...$('tabs').children].find(e => rect(e).y === rect(row).y && x >= rect(e).x && x < rect(e).right), left = e && x < rect(e).x + rect(e).width / 2
         return e && e !== row ? { beside: +e.dataset.id, left, line: [left ? rect(e).x - 1 : rect(e).right - 1, rect(e).y, 2, rect(e).height] } : null
     }
-    const others = [...$('tabs').children].filter(e => e !== row), next = others.find(e => y < rect(e).y + rect(e).height / 2), last = others.at(-1)
     // Counted without the one that goes.
-    const strip = state.tabs.filter(t => t.id !== held.id), to = next ? strip.findIndex(t => t.id === +next.dataset.id) : strip.length
+    const strip = state.tabs.filter(t => t.id !== held.id), place = e => strip.findIndex(t => e.dataset.group ? t.group === +e.dataset.group : t.id === +e.dataset.id)
+    const others = [...$('tabs').children].filter(e => e !== row && place(e) >= 0), chip = !k && others.find(e => e.dataset.group && y >= rect(e).y && y < rect(e).bottom)
+    if (chip) return { group: +chip.dataset.group, folder: chip }
+    const next = others.find(e => y < rect(e).y + rect(e).height / 2), last = others.at(-1), to = next ? place(next) : strip.length
     return { to, line: next ? over(rect(next), rect(next).y) : last ? over(rect(last), rect(last).bottom + 2) : null }
 }
 addEventListener('pointermove', e => {
@@ -4014,7 +4177,7 @@ hemo.on('newer', ([version, goes]) => {
     show('renew', version)
 })
 const update = () => run('ui.update')
-const news = () => { close_sheet(); run('ui.open', { url: 'https://github.com/G-man3207/Hemoglobin/releases/latest' }) }
+const news = () => { close_sheet(); run('ui.open', { url: 'https://github.com/NLahorcaKatzow/Hemoglobin/releases/latest' }) }
 $('update').onclick = update
 $('news').onclick = news
 $('renew').onclick = () => newer[2]()

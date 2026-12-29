@@ -12,18 +12,27 @@ struct PastTab {
     /// It was open when the browser ended, and whether the user saw it then.
     was_open: bool = false
     was_shown: bool = false
-    /// `Tab.home`, `Tab.space`, `Tab.row` and `Tab.part`
+    /// `Tab.home`, `Tab.space`, `Tab.row`, `Tab.part` and `Tab.group`
     home: str = ""
     space: u32 = 0
     row: u32 = 0
     part: u32 = PART
+    group: u32 = 0
 }
 
 @derive(bind.Pack)
 priv struct PastTabs { format: u32, list: Vec<PastTab> }
 
 /// Another one when that changes. Then `past_in` also has to read what the version before wrote, or whoever updates loses their tabs.
-priv const PAST_FORMAT: u32 = 3
+/// This fork counts from 101, so that no later number of Hemoglobin itself is taken for one of these.
+priv const PAST_FORMAT: u32 = 101
+
+/// Up to 0.7.1, which has no groups.
+@derive(bind.Pack)
+priv struct ThirdTab { visits: Vec<(str, str, f32)>, at: u64, was_open: bool, was_shown: bool, home: str, space: u32, row: u32, part: u32 }
+
+@derive(bind.Pack)
+priv struct ThirdTabs { format: u32, list: Vec<ThirdTab> }
 
 /// As 0.4.0 wrote it. 0.4.1 had the same number for what is above.
 @derive(bind.Pack)
@@ -40,7 +49,8 @@ priv struct FirstTab { visits: Vec<(str, str, f32)>, at: u64, was_open: bool, wa
 priv struct FirstTabs { format: u32, list: Vec<FirstTab> }
 
 priv fn past_in(data: [u8]) -> Option<Vec<PastTab>> {
-    if (try unpack<PastTabs>(data)) is .Ok(x) && (x.format == PAST_FORMAT || x.format == 2) { return .Some(x.list.clone()) }
+    if (try unpack<PastTabs>(data)) is .Ok(x) && x.format == PAST_FORMAT { return .Some(x.list.clone()) }
+    if (try unpack<ThirdTabs>(data)) is .Ok(x) && (x.format == 3 || x.format == 2) { return .Some([PastTab { visits: t.visits.clone(), at: t.at, was_open: t.was_open, was_shown: t.was_shown, home: t.home.clone(), space: t.space, row: t.row, part: t.part } for t in x.list]) }
     if (try unpack<SecondTabs>(data)) is .Ok(x) && x.format == 2 { return .Some([PastTab { visits: t.visits.clone(), at: t.at, was_open: t.was_open, was_shown: t.was_shown, home: t.home.clone(), space: t.space } for t in x.list]) }
     if (try unpack<FirstTabs>(data)) is .Ok(x) && x.format == 1 { return .Some([PastTab { visits: t.visits.clone(), at: t.at, was_open: t.was_open, was_shown: t.was_shown } for t in x.list]) }
     .None
@@ -53,7 +63,7 @@ fn Tab.saved_space(t: Tab) -> u32 { if t.space != EVERYWHERE { t.space } else if
 /// What there is to come back to: no empty tabs, and nothing that a page had made itself.
 fn Tab.past(t: Tab) -> Option<PastTab> {
     if t.print.is_some() { return .None }
-    let out = PastTab { visits: [], at: 0, home: t.home.clone(), space: t.saved_space(), row: t.row, part: t.part }
+    let out = PastTab { visits: [], at: 0, home: t.home.clone(), space: t.saved_space(), row: t.row, part: t.part, group: t.group }
     for i in 0..t.visits.len() {
         let v = t.visits[i]
         if v.source.is_none() && v.step.is_none() && (v.url.starts_with("http") || v.url.starts_with("file:")) { out.visits.push((v.url.clone(), v.title.clone(), v.scroll_y)) }
@@ -76,6 +86,8 @@ fn Browser.note_past(mut b: Browser, t: u64) needs { std.sys.Clock } {
 /// Writes down which tabs there are, and the closed ones.
 fn Browser.save_tabs(mut b: Browser) needs { Machine } {
     if !b.options.window || b.is_driven || b.profile.folder == "" { return }
+    b.tidy_groups()
+    b.keep("${b.profile.folder}/groups", std.bytes.of_str(text_of_groups(b.profile.groups)))
     b.keep("${b.profile.folder}/tabs", pack(PastTabs { format: PAST_FORMAT, list: b.tabs_to_keep() }))
 }
 
@@ -120,7 +132,7 @@ pub fn Browser.reopen(mut b: Browser) needs { Machine } {
         let id = b.open_past(p, true)
         // Beside another one it is where it was already.
         if b.tab(id) is .Some(t) && b.row_with(t).len() > 1 { return }
-        return b.move_tab(id, at)
+        return b.move_tab(id, at, false)
     }
 }
 
@@ -143,7 +155,7 @@ pub fn Browser.reopen_at(mut b: Browser, address: str) needs { Machine } {
     while k > 0 {
         k -= 1
         if !(b.closed[k].0.visits.get_view(b.closed[k].0.at) is .Some(v) && v.0 == address) { continue }
-        if move b.closed.try_remove(k) is .Some((p, at)) { let id = b.open_past(p, true); b.move_tab(id, at) }
+        if move b.closed.try_remove(k) is .Some((p, at)) { let id = b.open_past(p, true); b.move_tab(id, at, false) }
         return
     }
 }
@@ -216,6 +228,9 @@ fn Browser.open_past(mut b: Browser, p: PastTab, select: bool, from: u32 = 0, wi
         b.tabs[t].icon_kind = "image/png"
     }
     b.tabs[t].is_asleep = true
+    // Its group can be in another window by now.
+    let (whose, there) = (b.tabs[t].window, b.tabs[t].space)
+    b.tabs[t].group = if p.home == "" && b.profile.groups.any({ g => g.id == p.group }) && !b.tabs.any({ x => x.group == p.group && (x.window != whose || x.space != there) }) { p.group } else { 0 }
     if p.home != "" {
         b.tabs[t].home = p.home.clone()
         // It is a favourite, or it has lost its place meanwhile, or there is another one for that.

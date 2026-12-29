@@ -241,6 +241,7 @@ fn Browser.carry_over(mut b: Browser, tab: u32, to: u32, at: u64) -> bool needs 
     b.tabs[t].beside = 0
     b.tabs[t].row = 0
     b.tabs[t].part = PART
+    b.tabs[t].group = 0
     // One of an agent shows in any space. If it has the sign-ins of another one it still belongs there.
     let (user, space) = (b.tabs[t].user, b.space_of(to))
     if b.tabs[t].agent != 0 && (!is_ours(user) || b.user_in(space) == user) { b.tabs[t].space = space }

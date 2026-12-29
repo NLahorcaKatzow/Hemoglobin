@@ -98,6 +98,8 @@ pub struct Tab {
     /// Those of a window with the same number are one row at the side and show beside each other, each with its part of the width: `rows.blood`. 0: it is alone.
     pub row: u32 = 0
     pub part: u32 = PART
+    /// The group that it is in, or 0: `groups.blood`.
+    pub group: u32 = 0
     /// It shows what is about to be printed.
     pub print: Option<Print> = .None
     /// What the user looks for in it.

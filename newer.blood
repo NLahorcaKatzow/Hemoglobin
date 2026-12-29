@@ -4,7 +4,8 @@
 /// that version, it takes the place of this program, which goes on until somebody starts it again.
 namespace hemo
 
-const RELEASES: str = "https://github.com/G-man3207/Hemoglobin/releases/latest"
+/// Those of this fork: one of the original would take away what is only here. It has none so far, and could not sign any with the keys below.
+const RELEASES: str = "https://github.com/NLahorcaKatzow/Hemoglobin/releases/latest"
 /// A window that stays open asks again after so long.
 priv const ASK_AGAIN: u64 = 4 * 3600 * SECOND
 /// The variable that says to a newer program that it goes on for this one. One that doesn't know it opens an empty window.

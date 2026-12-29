@@ -129,11 +129,11 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 [data-tint=orange] { --tint: light-dark(#b3541e, #f2ac78); }
 .group { flex: none; box-sizing: border-box; min-width: 22px; max-width: 180px; height: 21px; margin: 4px 3px 0; padding: 0 8px; border-radius: 7px; background: var(--tint); color: light-dark(white, #14110f); line-height: 21px; text-align: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .group:hover { filter: brightness(1.08); }
-.group small { font-size: 11px; margin-left: 6px; opacity: 0.85; }
-.group small:first-child { margin-left: 0; }
+.group small { font-size: 11px; opacity: 0.85; }
+.group .behind { margin-left: 6px; }
 .group:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-#tabs .tab[data-tint] { border-bottom: 2px solid var(--tint); }
-.side #tabs .tab[data-tint] { border-bottom: 0; border-left: 3px solid var(--tint); border-radius: 0 8px 8px 0; }
+#tabs .tab[data-tint] { padding-top: 2px; border-bottom: 2px solid var(--tint); }
+.side #tabs .tab[data-tint] { padding-top: 0; border-bottom: 0; border-left: 3px solid var(--tint); border-radius: 0 8px 8px 0; }
 .side .group { width: 100%; max-width: none; height: 26px; margin: 4px 0 0; line-height: 26px; text-align: left; }
 #menu .naming { padding: 6px 8px 8px; }
 #menu .naming .names { display: block; box-sizing: border-box; width: 100%; height: 28px; margin: 0; }
@@ -1495,7 +1495,7 @@ function dress_chip(e, g, count) {
     if (e.now === now) return
     e.now = now
     e.dataset.tint = g.colour
-    e.replaceChildren(g.name, ...g.shut ? [make('small', { textContent: count })] : [])
+    e.replaceChildren(g.name, ...g.shut ? [make('small', { textContent: count, className: g.name && 'behind' })] : [])
     e.title = `${g.name || 'A group without a name'}, ${count === 1 ? 'one tab' : `${count} tabs`}`
     e.setAttribute('aria-label', `Group ${group_name(g)}, ${count === 1 ? 'one tab' : `${count} tabs`}`)
     e.setAttribute('aria-expanded', !g.shut)

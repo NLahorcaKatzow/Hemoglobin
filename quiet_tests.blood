@@ -104,7 +104,7 @@ test "what lists say is left out as well, and hidden" {
             let frame = b.pretend(.Child(top), 3, "https://films.example/")
             let inner = b.pretend(.Child(frame), 4, "about:srcdoc")
             assert !b.is_left_out(top, "https://www.news.example/ads/1.js") && b.hidden_for(top, "https://www.news.example/a").0 == ""
-            b.lists = lists_in(["/ads/\n||else.example^\n||films.example/x$domain=films.example\n@@||free.example^$document\n@@/fine.js\n##.ad-box\nnews.example###top"])
+            b.lists = lists_in(["/ads/\n||else.example^\n||films.example/x$$domain=films.example\n@@||free.example^$$document\n@@/fine.js\n##.ad-box\nnews.example###top"])
             // What a website serves itself, too, but not itself as a whole.
             assert b.is_left_out(top, "https://www.news.example/ads/1.js") && !b.is_left_out(top, "https://www.news.example/1.js") && b.is_left_out(top, "https://else.example/")
             let (_, own) = b.pretend_tab("https://else.example/")

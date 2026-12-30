@@ -1396,7 +1396,9 @@ test "a finger on the bar: a tap goes to a tab, and else it takes one along, scr
     let cases: Vec<(Vec<str>, Vec<(f32, f32)>, str)> = [
         (few.clone(), [(300.0, 20.0)], "select {\"tab\":2}"), (few.clone(), [(100.0, 20.0), (110.0, 20.0), (250.0, 20.0), (400.0, 20.0)], "move {\"tab\":1,\"to\":1}"),
         (few.clone(), [(700.0, 20.0), (702.0, 20.0), (710.0, 25.0), (740.0, 40.0)], "ui.frame {\"do\":\"move\"}"), (few.clone(), [(100.0, 20.0), (100.0, 55.0), (100.0, 300.0)], "ui.carry {\"tab\":1,\"x\":6,\"y\":5,\"width\":224,\"height\":31}, ui.let_go {\"x\":100,\"y\":300}"),
-        (few.clone(), [(100.0, 20.0), (100.0, 300.0), (100.0, 20.0)], "ui.carry {\"tab\":1,\"x\":6,\"y\":5,\"width\":224,\"height\":31}"), (many, [(300.0, 20.0), (280.0, 20.0), (200.0, 20.0), (100.0, 20.0)], ""),
+        (few.clone(), [(100.0, 20.0), (100.0, 300.0), (100.0, 20.0)], "ui.carry {\"tab\":1,\"x\":6,\"y\":5,\"width\":224,\"height\":31}"), (many.clone(), [(300.0, 20.0), (280.0, 20.0), (200.0, 20.0), (100.0, 20.0)], ""),
+        // However many there are, there is room beside the buttons.
+        (many, [(840.0, 20.0), (842.0, 20.0), (850.0, 25.0), (870.0, 40.0)], "ui.frame {\"do\":\"move\"}"),
     ]
     for (states, places, want) in cases {
         let (asked, wrong) = interface_with(states, places)

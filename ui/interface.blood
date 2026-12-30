@@ -98,9 +98,13 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
 .worn.clear { --mica: color-mix(in srgb, var(--under) 30%, light-dark(#dadada, #0a0a0a)); --strip: color-mix(in srgb, var(--under) 50%, transparent) !important; --ground: var(--of-content); }
 .worn.clear:not(.side) { --bar: var(--of-window); }
 .clear .fresh { --bar: var(--ground); }
-.clear:not(.side) #bar { background: none; border-color: var(--bar); }
+/* One thing has all of the strip, or its parts would show a seam. */
+.clear:not(.side) #bar { background: var(--strip); border-color: var(--bar); }
+.clear:not(.side) :is(#tabs, .ends-of) { background: none; }
 .clear:not(.side) :is(#row, #shelf) { background: var(--bar); }
 .clear .tab { background: var(--mica); }
+/* What lies behind the window can be as dark as they are. */
+.clear .tab:not([aria-selected=true], .agent, .asks) { box-shadow: inset 0 0 0 1px var(--press); }
 .clear .tab:hover { background: color-mix(in srgb, var(--ink) 9%, var(--mica)); }
 .clear .tab[aria-selected=true] { background: var(--bar); }
 .clear.side .tab[aria-selected=true] { background: var(--raised); }
@@ -110,9 +114,7 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
 .clear .behind .tab { opacity: 1; }
 .clear:not(.side) .tab::before { display: none; }
 .clear:not(.side) #start { clip-path: inset(var(--top) 0 0 0); }
-/* Tabs that have no room go below the buttons of the window, and would shine through those. */
-.clear:not(.side) #tabs { gap: 5px; clip-path: inset(0 var(--ends, 0px) 0 0); }
-.clear:not(.side) #tail { width: var(--ends, 0px); justify-content: flex-end; }
+.clear:not(.side) #tabs { gap: 5px; }
 .clear.away #bar { background: var(--raised); }
 @media (prefers-contrast: more) { :root { --line: var(--ink); --soft: var(--ink); } }
 @media (prefers-contrast: more) and (forced-colors: none) {
@@ -224,7 +226,7 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
 #swipe.enough { background: var(--ink); color: var(--raised); }
 #gap { position: fixed; width: 2px; height: 25px; border-radius: 1px; background: var(--ink); pointer-events: none; }
 #front { left: 0; }
-#tail { right: 0; }
+#tail { right: 0; justify-content: flex-end; }
 .ends-of .tool { position: relative; height: 28px; }
 /* In a window as large as the screen all this goes up to the edge, and at the ends into the corner, for whoever throws the mouse there. */
 .large :is(.ends-of .tool, #tabs > .tab)::after { content: ''; position: absolute; inset: -6px 0 100%; }
@@ -1399,7 +1401,7 @@ function cover() {
     for (const [name, size] of [['--left', begins], ['--end', end], ['--edge', edge], ['--right', end + right], ['--below', edge + below], ['--first', left]]) root.style.setProperty(name, size + 'px')
     if (text !== covered) covered = text, run('ui.cover', next)
 }
-addEventListener('resize', () => { if (open === 'menu') close_sheet(); arrange(); draw(); draw_offers() })
+addEventListener('resize', () => { if (open === 'menu') close_sheet(); arrange(); draw(); draw_offers(); if (!side) scroll_to_tab() })
 
 /// A click on a button leaves the keyboard to the page, also on one that is off, which hears of no `mouseup`, and so does a finger that only scrolls.
 for (const type of ['pointerup', 'touchend', 'touchcancel']) addEventListener(type, () => setTimeout(() => {
@@ -2433,16 +2435,17 @@ hemo.on('frame', f => {
 /// How much of the strip these buttons need at its ends. At the side only those of a Mac lie over ours.
 const ends = [0, 0]
 function make_room() {
-    ;['paddingLeft', 'paddingRight'].forEach((name, i) => $('tabs').style[name] = ends[i] && !side ? ends[i] + 'px' : '')
-    root.style.setProperty('--ends', ends[1] + 'px')
+    // Tabs that have no room end before the buttons, and between them the window can still be held.
+    const [before, after] = side ? [0, 0] : ends, has_buttons = after && $('tail').firstChild
+    for (const [id, name, size] of [['tabs', 'paddingLeft', before], ['tabs', 'paddingRight', !has_buttons && after], ['tabs', 'marginRight', has_buttons && after - 1], ['tail', 'width', has_buttons && after]]) $(id).style[name] = size ? size + 'px' : ''
     $('front').style.cssText = side && frame?.room ? `display: block; width: ${frame.room}px` : ''
     root.style.setProperty('--lights', (frame?.room ?? 0) + 'px')
 }
 hemo.on('front', on => document.body.classList.toggle('behind', !on))
 /// The empty places of the bar are what the user holds the window by, and at the side what is free around the page, too.
 let grip = null
-const holds = e => frame && e.target === e.currentTarget && (side || e.target.matches('#tabs, #row')) && !(e.target === document.body && is_modal())
-for (const place of [$('tabs'), $('row'), $('bar'), $('foot'), document.body]) {
+const holds = e => frame && e.target === e.currentTarget && (side || e.target.matches('#tabs, #row, #tail')) && !(e.target === document.body && is_modal())
+for (const place of [$('tabs'), $('tail'), $('row'), $('bar'), $('foot'), document.body]) {
     place.addEventListener('pointerdown', e => {
         if (!holds(e)) return
         if (e.button === 2) act_on_frame('menu', e.clientX, e.clientY)

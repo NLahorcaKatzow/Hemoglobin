@@ -418,7 +418,7 @@ priv fn Browser.commit_child(mut b: Browser, number: u32, address: str) needs { 
     let (entries, entry) = b.entries(t, number)
     if b.pages[i].kind is .Worker || b.pages[i].is_first { entries = [] }
     let (kind, module, sandbox, name) = (b.pages[i].kind, b.pages[i].module, b.pages[i].sandbox.clone(), b.pages[i].name.clone())
-    let (hides, hidden_names) = if kind is .Worker { ("", []) } else { b.hidden_for(number, address) }
+    let (hides, hidden_names): (str, Vec<u64>) = if kind is .Worker { ("", []) } else { b.hidden_for(number, address) }
     b.pages[i].send(.Open(page.Opening {
         entries, entry, hides, hidden_names, before: if before_it is .Some((mark, was)) && origin != "null" && mark.origin_at(was) == origin { .Some(mark.entry(was)) } else { .None }, replaces: b.pages[i].how is .Replace, came: b.pages[i].came,
         url: address.clone(), origin, referrer: b.pages[i].referrer.clone() ?? referrer_of(b.pages[i].made_at, address), base: b.pages[i].base.clone(), cookies: b.net.page_cookies(number),

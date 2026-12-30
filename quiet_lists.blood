@@ -223,7 +223,8 @@ priv fn ListTable.push(mut t: ListTable, move r: ListRule) {
 
 /// The rule that leaves a request out, or nothing. `is_own`: the page of the tab is of the same website, so that being on the list with all of it doesn't count.
 fn Lists.leaves_out(l: Lists, a: ListAsk, is_own: bool = false) -> Option<str> {
-    let name = (if is_own { .None } else { l.host_in(a) }) ?? l.blocks.find(a) ?? return .None
+    let whole: Option<str> = if is_own { .None } else { l.host_in(a) }
+    let name = whole ?? l.blocks.find(a) ?? return .None
     if l.lets.find(a).is_some() { .None } else { .Some(name) }
 }
 

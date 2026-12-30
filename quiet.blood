@@ -160,7 +160,7 @@ fn Browser.leaves_out(mut b: Browser, number: u32, address: str, method: str, pu
     if ours.is_none() && b.lists.is_empty() { return false }
     let top = b.quiet_top(number) ?? return false
     let is_own = website_of(b.pages[top].url) == website_of(address)
-    let name = if is_own { .None } else { ours }
+    let name: Option<str> = if is_own { .None } else { ours }
     if !b.lists.is_empty() {
         let by = b.asking_host(number)
         let ask = ListAsk.new(address, by, url.registered(by) != website_of(address), kind_for(purpose, address))

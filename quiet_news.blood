@@ -44,7 +44,7 @@ pub fn Browser.look_for_lists(mut b: Browser) needs { Machine } {
 priv fn Browser.read_lists(mut b: Browser) needs { Machine } {
     b.list_news.is_read = true
     b.list_news.is_newer = false
-    let _ = b.chores.jobs.send(.Lists([file for (file, _) in b.list_files()]))
+    let _ = b.chores.jobs.send(.Lists([file.clone() for (file, _) in b.list_files()]))
 }
 
 /// Asks for the first list from number `from` on that is missing or old.

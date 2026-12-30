@@ -43,7 +43,8 @@ fn Page.hide_names(mut p: Page) {
     if !p.unwanted.names.is_empty() {
         for i in std.num.min(p.unwanted.seen, count)..count {
             let word = dom.Word { id: i.to_u32() }
-            for (sign, before) in [('.', "."), ('#', "#")] {
+            let signs: [(u8, str); 2] = [('.', "."), ('#', "#")]
+            for (sign, before) in signs {
                 if has_mark(p.unwanted.names, name_mark(sign, p.dom.words.text(word))) { came.push(hiding_rule("$before${p.dom.words.text(word)}")) }
             }
         }

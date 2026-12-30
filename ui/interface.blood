@@ -91,6 +91,7 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
     --badge: var(--of-accent);
     --red: var(--of-accent);
 }
+.worn .tab, .worn .tab[aria-selected=true] { color: light-dark(black, white); }
 .worn .you { color: var(--of-accent_text); }
 .worn.side[data-colour]:not([data-colour=sand]) { --under: color-mix(in srgb, var(--dot) 14%, var(--of-window)); --strip: var(--under); }
 /* What is behind the window shines through around the tabs, half of it, so that the buttons of the window stand out from anything. Each tab has the colour that Windows gives
@@ -149,6 +150,12 @@ svg { display: block; flex: none; fill: none; stroke: currentColor; stroke-width
     background: var(--press); }
 .tab:hover { background: var(--hover); }
 .tab[aria-selected=true] { background: var(--bar); color: var(--ink); }
+/* However many there are, a part of each name can be read, and the cross of a tab takes room from that only below the mouse. */
+html:not(.side) .tab { min-width: 120px; }
+html:not(.side) .tab:not(:hover, [aria-selected=true]) button { display: none; }
+/* The one that somebody drags goes along with the mouse, and meanwhile no other one looks as if the mouse were for that. */
+.carries .tab { pointer-events: none; }
+.carried { z-index: 1; }
 .tab span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .tab button { width: 20px; height: 20px; flex: none; display: grid; place-items: center; border-radius: 5px; color: var(--soft); visibility: hidden; }
 .tab:hover button, .tab[aria-selected=true] button { visibility: visible; }
@@ -1261,6 +1268,8 @@ function draw_tabs() {
     // Where there are too many the strip scrolls.
     const now = `${state.active} ${state.tabs.length}`
     if (now !== in_sight) in_sight = now, scroll_to_tab()
+    // It may have another place by now.
+    follow()
 }
 const scroll_to_tab = () => $('bar').querySelector('.tab[aria-selected=true]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
 // At the side it gets shorter when agents come.
@@ -1715,11 +1724,22 @@ function show_zone(z) {
 let dragged = null
 /// The tab that showed before somebody took hold of the one that they drag. That one comes back as soon as it leaves the side, to have it beside this one.
 let was_on = 0
+/// Where the mouse took it, where it is now, and how far that is from the left end of the tab. Nothing at the side, where only a line shows the new place, and for fingers.
+let carry = null
+function follow() {
+    const list = $('tabs'), e = carry?.goes && !leaves && list.querySelector(`.tab[data-id="${dragged}"]`)
+    for (const x of list.querySelectorAll('.carried')) if (x !== e) x.classList.remove('carried'), x.style.transform = ''
+    list.classList.toggle('carries', !!e)
+    if (!e) return
+    const place = e.offsetLeft - list.scrollLeft, most = list.offsetLeft + list.clientWidth - e.offsetWidth
+    e.classList.add('carried')
+    e.style.transform = `translateX(${Math.max(list.offsetLeft, Math.min(carry.x - carry.by, most)) - place}px)`
+}
 $('tabs').addEventListener('mousedown', e => {
     const t = e.target.closest('.tab')
     if (!t || e.target.closest('button')) return
     if (e.button === 1) e.preventDefault(), close_tab(+t.dataset.id)
-    if (e.button === 0 && !e.target.closest('.sound')) was_on = state.active, run('select', { tab: +t.dataset.id }), dragged = +t.dataset.id, side && hold(e, t)
+    if (e.button === 0 && !e.target.closest('.sound')) was_on = state.active, run('select', { tab: +t.dataset.id }), dragged = +t.dataset.id, side ? hold(e, t) : carry = { from: e.clientX, x: e.clientX, by: e.clientX - t.getBoundingClientRect().x }
 })
 /// Closes a tab with the mouse, unless its page has a reason to stay.
 function close_tab(id) {
@@ -1770,7 +1790,8 @@ for (const type of ['pointerup', 'mouseup', 'pointercancel']) addEventListener(t
     }
     let_loose()
     lift(false)
-    dragged = grip = null
+    dragged = grip = carry = null
+    follow()
 })
 /// One that is far from the strip goes to another window, or gets one of its own.
 let leaves = false, carried = 0
@@ -1778,6 +1799,7 @@ function lift(on) {
     if (on === leaves) return
     leaves = on
     show_zone(null)
+    follow()
     const e = $('bar').querySelector(`.tab[data-id="${dragged}"]`)
     e?.classList.toggle('leaves', on)
     if (!on || !e) return
@@ -1785,7 +1807,7 @@ function lift(on) {
     if (side && back && was_on !== dragged && state.active === dragged) run('select', { tab: was_on })
     carried = dragged
     // The desktop may take it from here, with this picture of it, and says itself where it is.
-    run('ui.carry', { tab: dragged, x, y, width, height }).then(taken => { if (taken) let_loose(), lift(false), dragged = null })
+    run('ui.carry', { tab: dragged, x, y, width, height }).then(taken => { if (taken) let_loose(), lift(false), dragged = carry = null, follow() })
 }
 /// The mouse is up, and nobody said when: what it held stays where it is.
 addEventListener('pointermove', e => { if (!e.buttons && (dragged !== null || held)) dispatchEvent(new PointerEvent('pointercancel')) })
@@ -1793,6 +1815,7 @@ addEventListener('pointermove', e => {
     if (dragged === null) return
     const r = $(side ? 'bar' : 'tabs').getBoundingClientRect(), far = Math.max(r.top - e.clientY, e.clientY - r.bottom, r.left - e.clientX, e.clientX - r.right)
     lift(far > 25)
+    if (carry) carry.x = e.clientX, carry.goes ||= Math.abs(carry.x - carry.from) > 4, follow()
     if (leaves) show_zone(zone_at(e.clientX, e.clientY, dragged))
 })
 /// A tab from somewhere is over this window, or came in: a line shows where it goes. Below the bar it goes nowhere.
@@ -1810,9 +1833,9 @@ hemo.on('carried', c => {
 })
 $('tabs').addEventListener('pointermove', e => {
     if (dragged === null || side) return
-    // What a finger touched first hears of all that it does.
-    const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('.tab')
-    if (!over || +over.dataset.id === dragged) return
+    // Not by what is below the mouse, as that is the one that goes along with it.
+    const over = [...$('tabs').querySelectorAll('.tab')].find(t => { const r = t.getBoundingClientRect(); return +t.dataset.id !== dragged && e.clientX >= r.x && e.clientX < r.right })
+    if (!over) return
     const to = state.tabs.findIndex(t => t.id === +over.dataset.id), from = state.tabs.findIndex(t => t.id === dragged)
     const r = over.getBoundingClientRect()
     // Only past the middle, or two tabs of different width would swap back and forth.

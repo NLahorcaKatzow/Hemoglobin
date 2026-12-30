@@ -191,6 +191,12 @@ test "a page lets nothing shine through but in its hole" {
     let (face, open) = ([0x8000_0080u32], [0u32])
     compose(mut open, 0, 0, (0, 1), face, [(0, 1)], Part.of(0, 0, 1, 1), 0xFFFF_FFFF, true)
     assert open == [0x8000_0080u32]
+    // Glass does so around a page, which stays opaque itself.
+    for (y, all) in [(0u32, [0x8000_0080u32, 0x8000_0080, 0x8000_0080]), (1, [0x8000_0080, 0xFF12_3456, 0x8000_0080])] {
+        let glass = [0u32, 0xFF12_3456, 0]
+        compose(mut glass, 0, y, if y == 1 { (1, 2) } else { (0, 0) }, [0x8000_0080, if y == 1 { 0 } else { 0x8000_0080 }, 0x8000_0080], [(0, 3), (2, 2)], Part.of(1, 1, 1, 1), 0, true)
+        assert glass == all
+    }
     // Where the display can't have the film below, it goes there by hand.
     let (mixed, veil, film) = ([0u32; 3], [0u32; 4], [0x00AA_BBCCu32, 0xFFFF_0000, 0xFF00_FF00])
     keep_veil(mut veil, 1, [0x8000_0080, 0xFF12_3456])

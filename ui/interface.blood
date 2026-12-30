@@ -96,6 +96,10 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
 /* What is behind the window shines through: below the tabs that is the wallpaper alone, and the more letters there are the less of it. */
 .worn.clear { --strip: color-mix(in srgb, var(--under) 30%, transparent) !important; --bar: color-mix(in srgb, var(--of-content) 78%, transparent); --ground: color-mix(in srgb, var(--of-content) 62%, transparent); }
 .clear .fresh { --bar: var(--ground); }
+/* Nothing of the bar is below the tabs. */
+.clear:not(.side) #bar { background: none; }
+.clear:not(.side) :is(#row, #shelf) { background: var(--bar); }
+.clear:not(.side) .fresh #bar { border-color: var(--bar); }
 /* The bar below is hardly another colour than the strip. */
 .clear:not(.side) .tab[aria-selected=true] { background: var(--press); }
 .clear:not(.side) #start { clip-path: inset(var(--top) 0 0 0); }

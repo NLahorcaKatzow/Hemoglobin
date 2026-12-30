@@ -80,6 +80,7 @@ struct Pane {
     /// Another number whenever what the browser said of things in here is no longer so: `access.blood`.
     stamp: u32 = 0
     film: Film = Film {}
+    glass: Glass = Glass {}
 }
 
 /// A picture, in memory that Windows can copy to the screen.
@@ -156,6 +157,7 @@ fn begin_large(w: u64) needs { System } {
 fn close_window(head: u64, w: u64) needs { System } {
     let at = own(w)
     drop_film(w)
+    drop_glass(w)
     let p = see<Pane>(at)
     end_drops(w, p)
     hide_things(w)
@@ -265,7 +267,10 @@ fn about(w: u64) -> desk.About needs { System } {
         scale, screen_width: points(s.all.right - s.all.left, scale), screen_height: points(s.all.bottom - s.all.top, scale), free_width: points(s.free.right - s.free.left, scale), free_height: points(s.free.bottom - s.free.top, scale),
         dark: is_dark(), still: setting(ANIMATIONS, 1) == 0, contrast: wants_contrast(), colours: colours(), stripes: stripes(), letter_contrast: letters(s, "EnhancedContrastLevel", 100).min(100.0) / 100.0, letter_gamma: letters(s, "GammaLevel", 2200).max(1000.0).min(2200.0) / 1000.0, touch: takes_fingers(), is_read: setting(READER, 0) != 0,
     }
-    if w == 0 { return desk.About { rate: rate_of(s), layers: has_card(), ..out } }
+    if w == 0 {
+        let layers = has_card()
+        return desk.About { rate: rate_of(s), layers, glass: layers && can_glaze(), ..out }
+    }
     let (at, nearest) = (own(w), 2u64)
     let p = see<Pane>(at)
     let screen = user(c"MonitorFromWindow", [w, nearest])
@@ -284,6 +289,7 @@ fn about(w: u64) -> desk.About needs { System } {
     let corner: Point = back(corner)
     out.rate = p.rate
     out.layers = see<Head>(p.head).has_card
+    out.glass = out.layers && can_glaze()
     out.width = p.width.to_f32() / scale
     out.height = p.height.to_f32() / scale
     out.left = points(corner.x, scale)
@@ -311,11 +317,14 @@ priv fn is_dark() -> bool needs { System } {
         let (of_windows, green) = (5u64, 8u64)
         return user(c"GetSysColor", [of_windows]) >> green & 0xFF < 128
     }
-    number_of("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "AppsUseLightTheme", 1) == 0
+    number_of(PERSONAL, "AppsUseLightTheme", 1) == 0
 }
 
+/// Where the registry has what the user picked under "Colors".
+const PERSONAL: str = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"
+
 /// A number that the registry has for the user.
-priv fn number_of(key: str, name: str, usual: u32) -> u32 needs { System } {
+fn number_of(key: str, name: str, usual: u32) -> u32 needs { System } {
     let (user, a_number, key, name, value, size) = (0xFFFF_FFFF_8000_0001u64, 0x10u64, lend_text(key), lend_text(name), lend(usual), lend(4u32))
     let _ = advapi(c"RegGetValueW", [user, key, name, a_number, 0, value, size])
     for at in [key, name, size] { Kit.free(at) }
@@ -339,7 +348,7 @@ priv fn letters(s: Screen, name: str, usual: u32) -> f32 needs { System } {
 }
 
 /// Whether one of the themes with more contrast is on: `HIGHCONTRASTW`.
-priv fn wants_contrast() -> bool needs { System } {
+fn wants_contrast() -> bool needs { System } {
     let (contrast, size, about) = (0x42u64, 16u64, lend([16u32, 0, 0, 0]))
     let _ = user(c"SystemParametersInfoW", [contrast, size, about, 0])
     back<[u32; 4]>(about)[1] & 1 != 0
@@ -363,9 +372,10 @@ priv fn takes_fingers() -> bool needs { System } {
     has & ready != 0 && has & inside_or_outside != 0
 }
 
-/// The line around a window is light or dark.
+/// The line around a window is light or dark, and so is what shines through it.
 fn wear(w: u64) needs { System } {
-    let (dark_mode, value) = (20u64, lend(if see<Pane>(own(w)).is_private || is_dark() { 1u32 } else { 0 }))
+    let p = see<Pane>(own(w))
+    let (dark_mode, value) = (20u64, lend(if (if p.glass.on { p.glass.dark } else { p.is_private || is_dark() }) { 1u32 } else { 0 }))
     let _ = dwm(c"DwmSetWindowAttribute", [w, dark_mode, value, 4])
     Kit.free(value)
 }
@@ -630,13 +640,17 @@ fn show(w: u64) needs { System } {
 /// Draws all of the window anew.
 fn show_all(w: u64) needs { System } {
     let p = see<Pane>(own(w))
+    if p.glass.on { clear_window(w) }
     copy_out(w, p.front, desk.Area { x: 0, y: 0, width: p.front.width, height: p.front.height })
-    cover_rest(w)
+    if !p.glass.on { cover_rest(w) }
 }
 
-/// Copies a part of a picture to the window in one go, or to the card if a film lies below. The compositor takes it from there with its next picture.
+/// Copies a part of a picture to the window in one go, or to the card if a film or glass lies below. The compositor takes it from there with its next picture.
 priv fn copy_out(w: u64, l: Leaf, a: desk.Area) needs { System } {
-    if l.dc == 0 || a.width == 0 || see<Pane>(own(w)).film.place != NOWHERE && lay(w, false, a) { return }
+    let p = see<Pane>(own(w))
+    if l.dc == 0 || a.width == 0 || (p.film.place != NOWHERE || p.glass.on) && lay(w, false, a) { return }
+    // The glass would lie over what GDI draws. That still has its alpha, and Mica below.
+    if p.glass.target != 0 { drop_glass(w) }
     let (dc, as_it_is) = (user(c"GetDC", [w]), 0xCC_0020u64)
     let _ = gdi(c"BitBlt", [dc, a.x.to_u64(), a.y.to_u64(), a.width.to_u64(), a.height.to_u64(), l.dc, a.x.to_u64(), a.y.to_u64(), as_it_is])
     let _ = user(c"ReleaseDC", [w, dc])

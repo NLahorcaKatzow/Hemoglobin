@@ -66,6 +66,8 @@ struct Head {
     badge: [u64; 4] = [0; 4]
     words: u64 = 0
     faces: [u64; 2] = [0; 2]
+    /// What makes the glass in windows, once one has some: `glass.blood`.
+    compositor: u64 = 0
 }
 
 /// The messages of our own threads: orders, with the place of the first one in the second word, and for the thread for beats a window that wants one, or one that came to
@@ -370,8 +372,8 @@ priv fn is_read(head: u64, id: u32) -> bool needs { System } {
         return false
     }
     let p = see<Pane>(own(find(head, id) ?? return false))
-    // Above a film `lay` draws it in one piece.
-    if p.film.place != NOWHERE { return false }
+    // Above a film or glass `lay` draws it in one piece.
+    if p.film.place != NOWHERE || p.glass.on { return false }
     // Some 10 GB a second.
     let takes = p.soiled.width.to_u64() * p.soiled.height.to_u64() * 4 / 10
     let (next, every) = next_beat(at)
@@ -494,7 +496,7 @@ priv fn obey(head: u64, order: desk.Order) needs { System } {
             return
         }
         .Close(id) | .Show(id) | .Leave(id) | .Zoom(id) | .Press(id) | .PutAway(id) | .Raise(id) | .Calls(id) | .Drag(id) | .Stale(id) => id
-        .Title { id, .. } | .Least { id, .. } | .Begin { id, .. } | .Put { id, .. } | .Slide { id, .. } | .Cursor { id, .. } | .Pointer { id, .. } | .Caret { id, .. } | .Fill { id, .. } | .Move { id, .. } | .Hold { id, .. } | .Choose { id, .. } | .Menu { id, .. } | .Bar { id, .. } | .Print { id, .. } | .Happens { id, .. } | .Gone { id, .. } | .Give { id, .. } | .Float { id, .. } | .Loads { id, .. } | .Hole { id, .. } | .Trays { id, .. } | .Film { id, .. } => id
+        .Title { id, .. } | .Least { id, .. } | .Begin { id, .. } | .Put { id, .. } | .Slide { id, .. } | .Cursor { id, .. } | .Pointer { id, .. } | .Caret { id, .. } | .Fill { id, .. } | .Move { id, .. } | .Hold { id, .. } | .Choose { id, .. } | .Menu { id, .. } | .Bar { id, .. } | .Print { id, .. } | .Happens { id, .. } | .Gone { id, .. } | .Give { id, .. } | .Float { id, .. } | .Loads { id, .. } | .Hole { id, .. } | .Trays { id, .. } | .Film { id, .. } | .Glass { id, .. } => id
         _ => return
     }
     let w = find(head, id) ?? return
@@ -512,6 +514,7 @@ priv fn obey(head: u64, order: desk.Order) needs { System } {
         .Slide { right, down, parts, .. } => slide(w, right, down, parts)
         .Show(_) => show(w)
         .Hole { at, .. } => note_hole(w, at)
+        .Glass { at, dark, .. } => glaze(w, at, dark)
         .Trays { size, memory, .. } => take_trays(w, memory, size)
         .Film { from, width, height, planes, .. } => {
             show_film(w, from, width, height, planes)

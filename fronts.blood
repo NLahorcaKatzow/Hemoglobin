@@ -103,6 +103,11 @@ pub fn last_dark(options: Options) -> (Option<bool>, bool) needs { std.sys.Fs, s
     (match words[0] { "dark" => .Some(true), "light" => .Some(false), _ => .None }, words.contains("pages"))
 }
 
+/// Whether its windows wear the colours of another program where that has some: `ui/theme.blood`.
+pub fn last_theme(options: Options) -> bool needs { std.sys.Fs, std.sys.Env } { last_word(options, "theme").trim() != "off" }
+
+pub fn Browser.keep_theme(mut b: Browser, on: bool) needs { Machine } { if b.profile.own != "" { b.keep("${b.profile.own}/theme", std.bytes.of_str(if on { "on\n" } else { "off\n" })) } }
+
 pub fn dark_word(dark: Option<bool>) -> str { match dark { .Some(on) => if on { "dark" } else { "light" }, .None => "desktop" } }
 
 pub fn Browser.keep_dark(mut b: Browser, dark: Option<bool>, pages: bool) needs { Machine } {

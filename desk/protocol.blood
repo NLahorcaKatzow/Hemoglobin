@@ -22,6 +22,9 @@ pub enum Order {
     /// With its next picture the window has a hole in there, or none any more, and a film lies below: where all of that is, and which part one sees, in pixels of
     /// the window. Only where it can: `About.layers`.
     Hole { id: u32, at: Option<(Spot, Area)> }
+    /// Where its picture lets something through, the window has the wallpaper in the colours of the system along its edges, up to these, and inside what lies behind it, blurred. Or it is
+    /// opaque, as at first. Only where it can: `About.glass`.
+    Glass { id: u32, at: Option<Edges>, dark: bool }
     /// From now on the pictures of that film are in this memory of so many bytes, which comes along twice, as others do with `Guest`. On Windows that is a section,
     /// and `memory` what the process of the windows calls it.
     Trays { id: u32, size: u64, memory: u64 }
@@ -256,6 +259,15 @@ pub struct Spot {
     pub height: f32
 }
 
+/// How far something stays from the edges of a window, in pixels.
+@derive(Copy, Eq, bind.Pack)
+pub struct Edges {
+    pub left: u32
+    pub top: u32
+    pub right: u32
+    pub bottom: u32
+}
+
 /// A thing in a window for VoiceOver and the like: an item of a page (`page.Item`), or with `piece` a part of that which isn't one itself. All 0 is
 /// the window.
 @derive(Copy, Eq, bind.Pack)
@@ -473,6 +485,8 @@ pub struct About {
     pub touch: bool = false
     /// A film can lie in a layer of its own below a window, as it was unpacked: `Order.Hole`. On Windows that takes a graphics card.
     pub layers: bool = false
+    /// `Order.Glass`. Only Windows 11 has it, as long as the user wants programs to let something through.
+    pub glass: bool = false
 }
 
 /// The colours that the user wants everywhere, each as 0xRRGGBB: a contrast theme of Windows.

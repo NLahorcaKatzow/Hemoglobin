@@ -1,5 +1,5 @@
 /// A film below a window's picture, which has a hole there, for whoever has a graphics card and as long as there is a film: the card makes the colours and the size
-/// of the film and puts the window above it, so nobody copies pixels for that, and the film goes on whatever else the window does. All other windows are drawn by
+/// of the film and puts the window above it, so nobody copies pixels for that, and the film goes on whatever else the window does. One with glass goes the same way: `glass.blood`. All others are drawn by
 /// GDI, as `pane.blood` has it. The card is Direct3D 11, and what lies above what is DirectComposition, by which Windows puts all windows together. Their methods
 /// go by number, as those in `runtime.blood`: `d3d11.h` and `dcomp.h` of the Windows SDK. https://learn.microsoft.com/windows/win32/directcomp/
 namespace user32
@@ -116,18 +116,28 @@ fn move_hole(w: u64) needs { System } {
     let p = see<Pane>(own(w))
     set(own(w), Pane { film: Film { place: p.film.next, waits: false, ..p.film }, ..p })
     if p.film.next != NOWHERE { return }
-    show_all(w)
     p.film.leave_trays()
-    set(own(w), Pane { film: Film { stage: p.film.stage.clear() }, ..see<Pane>(own(w)) })
+    // Above glass the card goes on with the window's picture.
+    if p.glass.on { return set(own(w), Pane { film: Film { stage: p.film.stage.clear_film() }, ..see<Pane>(own(w)) }) }
+    set(own(w), Pane { film: Film { stage: p.film.stage }, ..see<Pane>(own(w)) })
+    show_all(w)
+    leave_card(w)
+}
+
+/// GDI has drawn all of the window, so the card has nothing to show any more, unless a film is there.
+fn leave_card(w: u64) needs { System } {
+    let p = see<Pane>(own(w))
+    if p.film.place != NOWHERE { return }
+    set(own(w), Pane { film: Film { stage: p.film.stage.clear(), ..p.film }, ..p })
     let _ = user(c"SetTimer", [see<Head>(p.head).hidden, CARD_RESTS, CARD_STAYS, 0])
 }
 
-/// Lets go of the cards of all windows that have no film. One may be on its way right now.
+/// Lets go of the cards of all windows that have no film and no glass. One may be on its way right now.
 fn rest_cards(head: u64) needs { System } {
     let at = see<Head>(head).first
     while at != 0 {
         let p = see<Pane>(at)
-        if p.film.place == NOWHERE {
+        if p.film.place == NOWHERE && !p.glass.on {
             p.film.stage.end()
             set(at, Pane { film: Film { stage: Stage {}, ..p.film }, ..p })
         }
@@ -145,16 +155,17 @@ fn drop_film(w: u64) needs { System } {
 
 // --- Drawing ------------------------------------------------------------------------------------
 
-/// Shows what is new in a window with a film: the next picture of that if it `turns`, and a part of the window's. Both come to the screen together. Answers false if there is no card to draw
+/// Shows what is new in a window with a film or glass: the next picture of that if it `turns`, and a part of the window's. Both come to the screen together. Answers false if there is no card to draw
 /// with, not even Windows in place of one.
 fn lay(w: u64, turns: bool, a: desk.Area) -> bool needs { System } {
     let (p, works) = (see<Pane>(own(w)), false)
     let f = p.film
-    if p.front.bits == 0 || f.trays == 0 || f.width == 0 { return false }
+    let shows = f.trays != 0 && f.width != 0 && f.place != NOWHERE
+    if p.front.bits == 0 || !shows && !p.glass.on { return false }
     // With a new driver the card of before is gone, and everything on it.
     while !works && f.fails < 3 {
         if f.stage.card == 0 { f.stage = new_stage(w, if f.fails < 2 { 1 } else { 5 }) }
-        works = (!turns && f.stage.below.face != 0 || draw_film(mut f)) && draw_window(mut f.stage, p.front, a) && set_down(f)
+        works = (!shows || !turns && f.stage.below.face != 0 || draw_film(mut f)) && draw_window(mut f.stage, p.front, a) && set_down(f, shows)
         if !works {
             f.stage.end()
             f.stage = Stage {}
@@ -166,7 +177,8 @@ fn lay(w: u64, turns: bool, a: desk.Area) -> bool needs { System } {
 }
 
 /// Puts the film where it belongs. All that was drawn since the last time shows from now on.
-priv fn set_down(f: Film) -> bool needs { System } {
+priv fn set_down(f: Film, shows: bool) -> bool needs { System } {
+    if !shows { return method(f.stage.table, 3, []) >= 0 }
     let (wide, high) = ((f.place.right - f.place.left).to_f32() / f.width.to_f32(), (f.place.bottom - f.place.top).to_f32() / f.height.to_f32())
     let how = lend([wide, 0.0f32, 0.0, high, f.place.left.to_f32(), f.place.top.to_f32()])
     let _ = method(f.stage.below.visual, 8, [how])
@@ -176,13 +188,19 @@ priv fn set_down(f: Film) -> bool needs { System } {
 
 /// Nothing lies there any more, but the card stays.
 priv fn Stage.clear(s: Stage) -> Stage needs { System } {
-    for l in [s.below, s.above] {
-        let _ = method(l.visual, 15, [0])
-        let_go([l.face])
-    }
+    let left = s.clear_film()
+    let _ = method(left.above.visual, 15, [0])
+    let_go([left.above.face])
+    let _ = method(left.table, 3, [])
+    Stage { above: Layer { visual: left.above.visual }, ..left }
+}
+
+/// The same for the film alone, with the window's next picture.
+priv fn Stage.clear_film(s: Stage) -> Stage needs { System } {
+    let _ = method(s.below.visual, 15, [0])
+    let_go([s.below.face])
     let_go(s.planes)
-    let _ = method(s.table, 3, [])
-    Stage { below: Layer { visual: s.below.visual }, above: Layer { visual: s.above.visual }, planes: [0; 3], ..s }
+    Stage { below: Layer { visual: s.below.visual }, planes: [0; 3], ..s }
 }
 
 /// Nor does that.

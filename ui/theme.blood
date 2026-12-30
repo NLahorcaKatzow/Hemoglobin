@@ -1,0 +1,54 @@
+/// The colours that rustyfiles has on, which it writes down for its add-ons. Whoever has that on their computer gets the same in our windows, and glass where Windows can make
+/// that: `Display.glaze`. Another program writes the file, so nothing of it counts but colours.
+namespace hemo.ui
+
+/// `dark`: how it is meant, as its colours alone don't say that. The rest is in the order of `PARTS`, each as 0xRRGGBBAA.
+@derive(Copy, Eq)
+struct Theme {
+    dark: bool
+    colours: [u32; 12]
+}
+
+/// What the file calls them, and the interface after `--of-`.
+const PARTS: [str; 12] = ["window", "content", "card", "text", "text_secondary", "border", "hover", "pressed", "selection", "accent", "accent_text", "danger"]
+
+/// Where it is, or "" where there is no such program.
+fn theme_file() -> str needs { std.sys.Env } { if std.sys.Env.var("LOCALAPPDATA") is .Some(folder) && std.os.windows() { "$folder\\rustyfiles-addons\\look.json" } else { "" } }
+
+/// A theme without all of these colours is none, or half of a window would look like another one.
+fn read_theme(text: str) -> Option<Theme> {
+    let all = std.json.Value.parse(text) ?? return .None
+    let (out, colours) = (Theme { dark: (all.get_view("theme")?.as_str() ?? "") == "dark", colours: [0; 12] }, all.get_view("colors")?)
+    for i in 0..PARTS.len() { out.colours[i] = read_colour(colours.get_view(PARTS[i])?.as_str() ?? "")? }
+    .Some(out)
+}
+
+/// `#RRGGBB` or `#RRGGBBAA`
+priv fn read_colour(text: str) -> Option<u32> {
+    let (n, out) = (text.len(), 0u32)
+    if !(n is 7 | 9) || text.byte(0) != '#' { return .None }
+    for i in 1..n {
+        if !std.text.is_ascii_hexdigit(text.byte(i)) { return .None }
+        out = out << 4 | std.num.digit_value(text.byte(i)).to_u32()
+    }
+    .Some(if n == 7 { out << 8 | 0xFF } else { out })
+}
+
+/// As the interface hears of it.
+fn Theme.text(t: Theme) -> str {
+    let out: Vec<str> = []
+    for i in 0..PARTS.len() {
+        let digits: Vec<u8> = []
+        digits.push_hex(t.colours[i].to_u64(), 8, .Lower)
+        out.push("\"${PARTS[i]}\":\"#${std.text.from_utf8_lossy(digits)}\"")
+    }
+    "{${std.text.join(out, ",")}}"
+}
+
+test "a theme of another program is colours and nothing else" {
+    let file = "{\"version\":1,\"theme\":\"dark\",\"colors\":{${std.text.join(["\"$x\":\"#1B171426\"" for x in PARTS], ",")},\"more\":7}}"
+    let t = read_theme(file)
+    assert t is .Some(x) && x.dark && x.colours[0] == 0x1B17_1426 && x.text().starts_with("{\"window\":\"#1b171426\",")
+    assert read_theme(file.replace("\"dark\"", "\"light\"").replace("1426", "14")) is .Some(x) && !x.dark && x.colours[11] == 0x1B17_14FF
+    for (what, instead) in [("#1B171426", "red"), ("#1B171426", "#1B17"), ("#1B171426", "#+B1714"), ("\"danger\"", "\"x\""), ("\"colors\"", "\"x\""), ("}}", "")] { assert read_theme(file.replace(what, instead)).is_none() }
+}

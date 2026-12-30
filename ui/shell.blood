@@ -33,6 +33,10 @@ priv struct Desktop {
     dark: Option<bool> = .None
     night: bool = false
     looks_new: bool = false
+    /// Where another program writes down its colours, or "", those that it has now, and whether windows shall have the same: `theme.blood`.
+    theme_file: str = ""
+    offers: Option<Theme> = .None
+    wears: bool = false
     /// The tab that the user carries to another window, and where on the screen they let go of it, in device pixels, where the display doesn't
     /// tell the window there.
     carried: u32 = 0
@@ -66,6 +70,9 @@ priv struct Shell {
     height: u32
     was_wide: f32 = 0.0
     look: Look
+    /// How far what shines through it is from its edges, in CSS pixels, by the interface, and whether something does: `Shell.is_clear`.
+    clear: [f32; 4] = [0.0; 4]
+    was_clear: bool = false
     /// The user wants it to fill the screen, or something in the page does.
     full_screen: bool = false
     page_full: bool = false
@@ -338,6 +345,8 @@ pub fn open(move options: hemo.Options, addresses: [str], move wishes: hemo.wind
         let (dark, night) = hemo.last_dark(options)
         d.dark = dark
         d.night = night
+        // A private window has colours of its own.
+        if !is_private { d.theme_file = theme_file(); d.wears = hemo.last_theme(options); d.offers = d.read_offer() }
     }
     // Others go beside the one that is there.
     if !is_private && d.last is .Some(x) { d.display.begin_at(x.at) }
@@ -1144,11 +1153,22 @@ priv fn Shell.tell_frame(mut s: Shell, mut d: Desktop, mut b: hemo.Browser) need
     // macOS has its buttons in our bar, so that needs room for them.
     let accent = d.display.colours().1
     let now = if std.os.target() is .MacOs { "{\"room\":${d.display.buttons(s.w).0},\"large\":$is_large,\"accent\":[${accent >> 16},${accent >> 8 & 0xFF},${accent & 0xFF}]}" }
-        else if std.os.windows() { "{\"buttons\":\":minimize,maximize,close\",\"corner\":true,\"large\":$is_large}" }
+        else if std.os.windows() { "{\"buttons\":\":minimize,maximize,close\",\"corner\":true,\"large\":$is_large,\"theme\":${if s.look.theme is .Some(t) { t.text() } else { "null" }},\"clear\":${s.is_clear(d)}}" }
         else if is_needed { "{\"buttons\":${quote(s.buttons(d))},\"large\":$is_large}" } else { "null" }
     if std.mem.replace(mut s.framed, now.clone()) != now { s.tell(mut b, "frame", now) }
+    s.glaze(mut d)
     let (high, wide) = if s.lacks_place() || s.page_full { (0.0f32, 0.0f32) } else { (s.top.min(STRIP), 46.0f32) }
     d.display.tell_buttons(s.w, high, wide)
+}
+
+/// Whether something shines through the interface: with colours that are made for that, where the display can do it.
+priv fn Shell.is_clear(s: Shell, d: Desktop) -> bool { s.look.theme.is_some() && s.little.is_none() && d.display.has_glass() }
+
+/// Tells the display where, and draws all of the window anew once that is otherwise.
+priv fn Shell.glaze(mut s: Shell, mut d: Desktop) {
+    let (is_clear, at) = (s.is_clear(d), [(x.clamp(0.0, 10_000.0) * s.scale(d)).round().to_u32() for x in s.clear])
+    d.display.glaze(s.w, if is_clear { .Some((desk.Edges { left: at[0], top: at[1], right: at[2], bottom: at[3] }, s.look.dark)) } else { .None })
+    if std.mem.replace(mut s.was_clear, is_clear) != is_clear { s.soil_all() }
 }
 
 /// `frame_buttons`, without those that would do nothing.
@@ -1326,6 +1346,8 @@ priv fn Shell.serve(mut s: Shell, mut d: Desktop, mut b: hemo.Browser, name: str
         "ui.cover" => {
             s.covered = places(p, "rects")
             s.glass = places(p, "glass")
+            if p.get_view("clear") is .Some(x) { for i in 0..4u64 { s.clear[i] = number(x.at_view(i)) } }
+            s.glaze(mut d)
             if s.move_page(d, b, number(p.get_view("left")), number(p.get_view("top")), number(p.get_view("edge"))) {
                 s.note_filled(d, b, 0, s.height)
                 s.lacks_bar = true
@@ -1655,6 +1677,7 @@ priv fn describe_settings(d: Desktop, b: hemo.Browser) -> str needs { Desk } {
     if b.quiet() != "" { out.push("\"quiet\":${b.quiet() == "on"},\"allowed\":[${std.text.join([quote(x) for x in b.profile.quiet.but], ",")}]") }
     if !b.is_private() { out.push("\"dark\":\"${hemo.dark_word(d.dark)}\",\"night\":${d.night}") }
     if !b.is_private() && b.profile.own != "" {
+        if d.offers.is_some() { out.push("\"theme\":${d.wears}") }
         out.push("\"zoom\":${(b.profile.default_zoom * 100.0).round().to_u32()}")
         out.push("\"places\":${b.profile.lists_places},\"small\":${b.has_small_links()},\"newer\":${b.looks_for_newer()},\"again\":${b.begins_again()}")
         if can_guess { out.push("\"guess\":$guesses") }
@@ -1671,6 +1694,11 @@ priv fn change_setting(mut d: Desktop, mut b: hemo.Browser, what: str, on: bool,
             // Whoever only wants it other than now goes on with what the desktop has, if that is so.
             if to == "other" && d.look().dark == was { d.dark = .Some(!was) }
             b.keep_dark(d.dark, d.night)
+            d.looks_new = true
+        }
+        "theme" => {
+            d.wears = on
+            b.keep_theme(on)
             d.looks_new = true
         }
         "zoom" => return b.set_default_zoom(to)
@@ -2159,6 +2187,9 @@ priv fn Shell.take(mut s: Shell, mut d: Desktop, mut b: hemo.Browser, e: hemo.wi
             if on {
                 b.use_front(s.id)
                 b.look_at_zone()
+                // They may have changed it in that program meanwhile.
+                let offers = d.read_offer()
+                if std.mem.replace(mut d.offers, offers) != offers { d.looks_new = true }
                 s.note_shape(mut d, b)
             }
             if !on {
@@ -3199,7 +3230,7 @@ priv fn Shell.draw(mut s: Shell, mut d: Desktop, mut b: hemo.Browser) needs { De
         s.own = []
         d.display.end_page(s.w)
     }
-    let (sheet, ground, columns) = (s.sheet(d), if s.look.forced is .Some(f) { 0xFF00_0000 | f.canvas } else if s.look.dark { GROUND[1] } else { GROUND[0] }, s.columns(d))
+    let (sheet, ground, columns) = (s.sheet(d), if s.was_clear { 0 } else if s.look.forced is .Some(f) { 0xFF00_0000 | f.canvas } else if s.look.dark { GROUND[1] } else { GROUND[0] }, s.columns(d))
     let parts = std.mem.take(mut s.soiled)
     if is_late {
         // The name of the tab and the bar are there right away, and the rest is drawn once there is something.
@@ -3241,7 +3272,7 @@ priv fn Shell.draw(mut s: Shell, mut d: Desktop, mut b: hemo.Browser) needs { De
             let (left, right) = if y.to_u64() < s.filled.len() { s.filled[y] } else { (0u32, 0u32) }
             // The interface is as large as the window, and nobody has to read it where it has nothing.
             let n = if known == (0, row.len()) && std.num.max(left, p.x0) >= std.num.min(right, p.x1) { 0 } else { b.row(s.face, p.x0, y, mut face) }
-            compose(mut row, p.x0, y, known, face.view_of()[..n], s.filled, sheet, ground, film.is_some() || hole.is_some())
+            compose(mut row, p.x0, y, known, face.view_of()[..n], s.filled, sheet, ground, film.is_some() || hole.is_some() || s.was_clear)
             if s.held is .Some(h) { h.lay(mut row, p.x0, y) }
             if mixed is .Some((x, spot)) && p.of_both(spot.seen) is .Some(at) && y >= at.y0 && y < at.y1 {
                 let (from, to) = ((at.x0 - p.x0).to_u64(), (at.x1 - p.x0).to_u64())
@@ -3406,14 +3437,21 @@ struct Look {
     bars_rest: bool = false
     bars_jump: bool = false
     picked: Option<page.Picked> = .None
+    /// The colours of another program, if the user has some that are as dark or as light as this.
+    theme: Option<Theme> = .None
 }
+
+/// What the other program has now.
+priv fn Desktop.read_offer(d: Desktop) -> Option<Theme> needs { std.sys.Fs } { if d.theme_file == "" { .None } else { read_theme(std.sys.Fs.read_text(d.theme_file) ?? "") } }
 
 priv fn Desktop.look(d: Desktop) -> Look needs { std.sys.Fs, std.sys.Env } {
     let look = if std.os.target() is .MacOs | .Windows {
         let ((dark, still), (contrast, _), (bars_rest, bars_jump)) = (d.display.look(), d.display.colours(), d.display.bars())
         Look { dark, still, contrast, forced: d.display.forced(), bars_rest, bars_jump, picked: d.display.picked() }
     } else { Look.now(d.wishes) }
-    if look.forced.is_some() { look } else { Look { dark: d.dark ?? look.dark, night: d.night, ..look } }
+    if look.forced.is_some() { return look }
+    let dark = d.dark ?? look.dark
+    Look { dark, night: d.night, theme: if d.wears && d.offers is .Some(t) && t.dark == dark { .Some(t) } else { .None }, ..look }
 }
 
 fn Look.now(wishes: hemo.window.Wishes) -> Look needs { std.sys.Fs, std.sys.Env } {

@@ -1218,10 +1218,10 @@ test "a website that wants a folder gets it from the button that says so, and no
 }
 
 /// A tab with the settings, for a window that has them in front, and an interface that knows how they are.
-priv fn settings_shown(allowed: str = "", grants: str = "") -> (str, Vec<(str, str)>) {
+priv fn settings_shown(allowed: str = "", grants: str = "", more: str = "") -> (str, Vec<(str, str)>) {
     let t = hemo.Tab { id: 1, page: 1, live: 1, url: "about:blank", title: "", has_settings: true, session: Map.new(), told: Set.new() }
     t.arrive(.Push, "about:blank", .None, 1)
-    let is = "{\"search\":\"https://duckduckgo.com/?q=%s\",\"quiet\":true,\"dark\":\"desktop\",\"night\":false,\"zoom\":100,\"places\":true,\"small\":false,\"newer\":true,\"again\":false,\"guess\":false,\"allowed\":[$allowed],\"grants\":[$grants]}"
+    let is = "{\"search\":\"https://duckduckgo.com/?q=%s\",\"quiet\":true,\"dark\":\"desktop\",\"night\":false,\"zoom\":100,\"places\":true,\"small\":false,\"newer\":true,\"again\":false,\"guess\":false,\"allowed\":[$allowed],\"grants\":[$grants]$more}"
     ("{\"name\":\"state\",\"data\":${describe(0, [t], [], 1, false, false, false, ["null"], "on")}}", [("\"ui.settings\"", is), ("\"ui.usual\"", "{\"is\":true}")])
 }
 
@@ -1274,6 +1274,24 @@ test "the settings have the place and the keyboard of a page, and what somebody 
     for (keys, wanted, there) in [("9\t\n", "{\"what\":\"allowed\",\"to\":\"c.example\"}", "Block ads and trackers on c.example again"), ("9\t\t\t\n", "{\"what\":\"grants\",\"to\":\"4000000001 https://a.example\"}", "Ask me again about a.example (Work)"), ("9\t\t\t\t\n", "{\"what\":\"grants\",\"to\":\"https://b.example\"}", "Ask me again about b.example"), ("9\t\t\t\t\t", "", "Clear history and data")] {
         let (asked, wrong, here) = interface_told([state.clone()], answers, [], 1000.0, tabbed(keys))
         assert wrong == "" && here.contains("\"$there\"") && (wanted == "" || asked.any({ x => x.contains(wanted) }))
+    }
+}
+
+test "whoever has colours of another program can go without them" {
+    let (state, answers) = settings_shown("", "", ",\"theme\":true")
+    let (asked, wrong, here) = interface_told([state], answers, [], 1000.0, tabbed("3 "))
+    assert wrong == "" && here.contains("The colours of rustyfiles, and glass") && asked.any({ x => x.contains("{\"what\":\"theme\",\"to\":false}") })
+}
+
+test "glass begins below the tabs, or with the page beside them, and only a window with some names its place" {
+    let t = hemo.Tab { id: 1, page: 1, live: 1, url: "https://a.example/", title: "A", session: Map.new(), told: Set.new() }
+    let state = "{\"name\":\"state\",\"data\":${describe(0, [t], [], 1, false, false, false, [])}}"
+    let theme = Theme { dark: true, colours: [0x1B17_14FF; 12] }
+    for (side, clear, want) in [("{SIDE}", true, "0 36 0 0"), ("side 240", true, "240 30 8 8"), ("{SIDE}", false, "")] {
+        let frame = "{\"name\":\"frame\",\"data\":{\"buttons\":\":minimize,maximize,close\",\"corner\":true,\"large\":false,\"theme\":${theme.text()},\"clear\":$clear}}"
+        let (asked, wrong, _) = interface_told([frame, state.clone()], [], [], 1000.0, "", 1, .None, 0, side)
+        let at = last_cover(asked)?.get("clear") ?? std.json.Value.Null
+        assert "$wrong${std.text.join(["${number(at.at_view(i)).round().to_i32()}" for i in 0..at.len()], " ")}" == want
     }
 }
 

@@ -1,0 +1,111 @@
+/// Windows that let through what is behind them, for a look that wants that: `Order.Glass`. Three things lie above one another then. At the bottom is what Windows
+/// makes of the wallpaper for strips with tabs, Mica Alt. Above it, but for the edges that the browser names, is what really is behind the window, blurred, and it moves as that
+/// does. On top is our picture, which the card draws in any case: `lay`. Windows makes both by itself, so nobody copies the screen, and recordings have the window as it looks.
+/// https://learn.microsoft.com/windows/apps/design/style/mica and `windows.ui.composition.idl` of the Windows SDK
+namespace user32
+
+/// All zeros: the window is opaque. `target` is what of it belongs to the compositor of Windows, and `sheet` the glass on that. Both are 0 if there is none.
+@derive(Copy)
+struct Glass { on: bool = false, dark: bool = false, target: u64 = 0, sheet: u64 = 0 }
+
+/// Whether windows can be like that. The way to ask for Mica Alt came with this build of Windows 11, and the user can turn off "Transparency effects".
+fn can_glaze() -> bool needs { System } {
+    // `OSVERSIONINFOW`: its size, two numbers of the version, and the build.
+    let (first, size, at) = (22621u32, 276u32, Kit.calloc(1, 276))
+    set(at, size)
+    let _ = call("ntdll.dll", c"RtlGetVersion", [at])
+    let build = see<u32>(at + 12)
+    Kit.free(at)
+    build >= first && number_of(PERSONAL, "EnableTransparency", 1) != 0 && !wants_contrast()
+}
+
+/// The window lets things through but for so many pixels at each of its edges, or is opaque again. `dark`: which of the two Micas it gets.
+fn glaze(w: u64, at: Option<desk.Edges>, dark: bool) needs { System } {
+    let (p, on) = (see<Pane>(own(w)), at.is_some())
+    if !on && !p.glass.on { return }
+    set(own(w), Pane { glass: Glass { on, dark, ..p.glass }, ..p })
+    if on != p.glass.on { let_through(w, on) }
+    wear(w)
+    if at is .Some(e) {
+        if p.glass.target == 0 { new_sheet(w) }
+        fit_sheet(see<Pane>(own(w)).glass.sheet, e)
+    } else { drop_glass(w) }
+    if on != p.glass.on {
+        show_all(w)
+        if !on { leave_card(w) }
+    }
+}
+
+/// Nothing of the window itself covers what the compositor has for it, or all of it does.
+priv fn let_through(w: u64, on: bool) needs { System } {
+    let (glass_can_be, backdrop, mica_alt, usual) = (17u64, 38u64, 4u32, 0u32)
+    for (what, x) in [(glass_can_be, if on { 1u32 } else { 0 }), (backdrop, if on { mica_alt } else { usual })] {
+        let value = lend(x)
+        let _ = dwm(c"DwmSetWindowAttribute", [w, what, value, 4])
+        Kit.free(value)
+    }
+    // `DWM_BLURBEHIND` with a region that has nothing in it. Without that, as with a frame that reaches over all of it, the buttons of Windows would shine through beside ours.
+    let nothing = gdi(c"CreateRectRgn", [0, 0, n(-1), n(-1)])
+    let (says_whether, says_where) = (1u64, 2u64)
+    let how = lend([says_whether | says_where | if on { 1u64 << 32 } else { 0 }, if on { nothing } else { 0 }, 0])
+    let _ = dwm(c"DwmEnableBlurBehindWindow", [w, how])
+    Kit.free(how)
+    let _ = gdi(c"DeleteObject", [nothing])
+}
+
+/// `ICompositor`, one for all windows, or 0. It needs a queue on this thread, which goes by the messages that we hear anyway.
+priv fn compositor(head: u64) -> u64 needs { System } {
+    let h = see<Head>(head)
+    if h.compositor != 0 { return h.compositor }
+    let _ = Kit.LoadLibraryExW(std.sys.utf8_to_utf16_nul("CoreMessaging.dll"), 0, ONLY_THE_SYSTEM)
+    // `DispatcherQueueOptions`: its size, on this thread, which has said already how it wants to have objects.
+    let (how, queue) = (lend([12u32, 2, 0]), lend(0u64))
+    let _ = call("CoreMessaging.dll", c"CreateDispatcherQueueController", [how, queue])
+    Kit.free(how)
+    // It stays for good.
+    let _: u64 = back(queue)
+    let new = new_object("Windows.UI.Composition.Compositor")
+    let out = turned_to(new, "b403ca50-7f8c-4e83-985f-cc45060036d8")
+    let_go([new])
+    set(head, Head { compositor: out, ..see<Head>(head) })
+    out
+}
+
+/// The glass, as large as the window until `fit_sheet`, and below our picture.
+priv fn new_sheet(w: u64) needs { System } {
+    let p = see<Pane>(own(w))
+    let all = compositor(p.head)
+    let (windows, more, below) = (turned_to(all, "29e691fa-4567-4dca-b319-d0f207eb6807"), turned_to(all, "c9dd8ef0-6eb1-4e3c-a658-675d9c64d4ab"), 0u64)
+    let (target, sprite, what_is_behind) = (given(windows, 3, [w, below]), given(all, 22, []), given(more, 6, []))
+    let (root, brush, sheet, more_of_it) = (turned_to(target, "a1bea8ba-d726-4663-8129-6b5e7927ffa6"), turned_to(what_is_behind, "ab0d7608-30c0-40e9-b568-b60a6bd1fb46"), turned_to(sprite, "117e202d-a859-4c89-873b-c2aa566788e3"), turned_to(sprite, "3052b611-56c3-4c3e-8bf3-f6e1ad473f06"))
+    let _ = method(sprite, 7, [brush])
+    // Its size counts from that of the window, so it is right in the moment that this has another one.
+    let _ = method(more_of_it, 11, [pair(1.0, 1.0)])
+    let _ = method(root, 7, [sheet])
+    let_go([windows, more, sprite, what_is_behind, root, brush, more_of_it])
+    set(own(w), Pane { glass: Glass { target, sheet, ..p.glass }, ..p })
+}
+
+/// Two numbers as calls take them: `Vector2`.
+priv fn pair(x: f32, y: f32) -> u64 needs { System } { back<u64>(lend([x, y])) }
+
+priv fn fit_sheet(sheet: u64, e: desk.Edges) needs { System } {
+    let at = lend([e.left.to_f32(), e.top.to_f32(), 0.0])
+    let _ = method(sheet, 21, [at])
+    Kit.free(at)
+    let _ = method(sheet, 36, [pair(-(e.left + e.right).to_f32(), -(e.top + e.bottom).to_f32())])
+}
+
+/// The window goes, or nothing can lie above the glass.
+fn drop_glass(w: u64) needs { System } {
+    let p = see<Pane>(own(w))
+    let_go([p.glass.sheet, p.glass.target])
+    set(own(w), Pane { glass: Glass { target: 0, sheet: 0, ..p.glass }, ..p })
+}
+
+/// What GDI drew in the window before that lies below everything, and lets all through once it is 0, alpha included.
+fn clear_window(w: u64) needs { System } {
+    let (p, dc, all_zeros) = (see<Pane>(own(w)), user(c"GetDC", [w]), 0x42u64)
+    let _ = gdi(c"PatBlt", [dc, 0, 0, p.width.to_u64(), p.height.to_u64(), all_zeros])
+    let _ = user(c"ReleaseDC", [w, dc])
+}

@@ -25,6 +25,8 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
     --red: var(--badge);
     --warn: #864f00;
     --shade: rgba(60, 40, 30, 0.16);
+    /* What an empty tab and the settings lie on. */
+    --ground: var(--bar);
     --face: system-ui, sans-serif;
     /* Where the page is: it begins at `--left` and `--top`, and `--end` is free at the right of it and `--edge` below. The developer tools have a part of its view,
        so what is seen of it ends `--right` and `--below` before the edges of the window. If others stand beside it, all of them begin at `--first`, and `--edge` is
@@ -72,6 +74,35 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
     --warn: #f0c069;
     --shade: rgba(0, 0, 0, 0.55);
 }
+/* The colours of another program: `theme.blood`. */
+.worn {
+    --under: var(--of-window);
+    --strip: var(--under);
+    --bar: var(--of-content);
+    --field: light-dark(rgba(0, 0, 0, 0.07), rgba(0, 0, 0, 0.26));
+    --raised: var(--of-card);
+    --ink: var(--of-text);
+    --soft: var(--of-text_secondary);
+    --line: var(--of-border);
+    --hover: var(--of-hover);
+    --press: var(--of-pressed);
+    --pick: var(--of-pressed);
+    --mark: var(--of-selection);
+    --badge: var(--of-accent);
+    --red: var(--of-accent);
+}
+.worn .you { color: var(--of-accent_text); }
+.worn.side[data-colour]:not([data-colour=sand]) { --under: color-mix(in srgb, var(--dot) 14%, var(--of-window)); --strip: var(--under); }
+/* What is behind the window shines through: below the tabs that is the wallpaper alone, and the more letters there are the less of it. */
+.worn.clear { --strip: color-mix(in srgb, var(--under) 30%, transparent) !important; --bar: color-mix(in srgb, var(--of-content) 78%, transparent); --ground: color-mix(in srgb, var(--of-content) 62%, transparent); }
+.clear .fresh { --bar: var(--ground); }
+/* The bar below is hardly another colour than the strip. */
+.clear:not(.side) .tab[aria-selected=true] { background: var(--press); }
+.clear:not(.side) #start { clip-path: inset(var(--top) 0 0 0); }
+/* Tabs that have no room go below the buttons of the window, and would shine through those. */
+.clear:not(.side) #tabs { clip-path: inset(0 var(--ends, 0px) 0 0); }
+.clear:not(.side) #tail { width: var(--ends, 0px); justify-content: flex-end; }
+.clear.away #bar { background: var(--raised); }
 @media (prefers-contrast: more) { :root { --line: var(--ink); --soft: var(--ink); } }
 @media (prefers-contrast: more) and (forced-colors: none) {
     :root { --ink: light-dark(black, white); --red: light-dark(#95001e, #ff9aa6); --badge: #94001c; --warn: var(--ink); }
@@ -451,7 +482,7 @@ html:not(.away) #verge, .away #pull { display: none; }
 .away .fresh #field { visibility: visible; }
 
 /* An empty tab: the logo, the address bar in the middle of it, and where the user often goes. */
-#start { position: fixed; inset: 0 var(--right) var(--below) 0; overflow: hidden; background: var(--bar); }
+#start { position: fixed; inset: 0 var(--right) var(--below) 0; overflow: hidden; background: var(--ground); }
 .side #start { inset: var(--top) var(--right) var(--below) var(--left); border-radius: 8px; }
 .away :is(#start, #settings) { border-radius: 0; }
 /* Two of the hatched cells of the brand's pictures, where there is room. */
@@ -483,7 +514,7 @@ body:has(#suggest:not([hidden])) #promise { display: none; }
 .side .fresh #field { top: calc(var(--top) + var(--high) + 92px); height: 48px; background: var(--raised); }
 
 /* The settings, which are in a tab as well: a sheet for each part, one below the other. */
-#settings { position: fixed; inset: var(--top) var(--right) var(--below) var(--left); overflow: auto; outline: 0; background: var(--bar); }
+#settings { position: fixed; inset: var(--top) var(--right) var(--below) var(--left); overflow: auto; outline: 0; background: var(--ground); }
 .side #settings { border-radius: 8px; }
 .side #settings label:has([name=bar]) { display: none; }
 #settings > div { max-width: 640px; margin: 0 auto; padding: 28px 16px 40px; }
@@ -748,6 +779,7 @@ body:has(:is(#passkey, #crash):not([hidden])) #dialog.wish, body:has(#dialog:not
             <label><input type="radio" name="dark" value="dark">Dark</label>
         </div></div>
         <label class="tick"><input type="checkbox" name="night"><span>Dark for websites without such a look, too<small>Only when this window is dark. Photos and films stay as they are.</small></span></label>
+        <label class="tick"><input type="checkbox" name="theme"><span>The colours of rustyfiles, and glass<small>As long as both are dark, or both are light. Private windows stay red.</small></span></label>
         <div class="pair"><span id="places-of">Tabs</span><div class="choices" role="radiogroup" aria-labelledby="places-of">
             <label><input type="radio" name="side" value="top">Above the page</label>
             <label><input type="radio" name="side" value="side">At the side</label>
@@ -1350,7 +1382,9 @@ function cover() {
     // Whoever clicks right after a question came or moved means what was below the mouse until then.
     const boxes = JSON.stringify(places(['visitor', 'offer', 'plea', 'passkey', 'dialog']))
     if (boxes !== stood) stood = boxes, asked_at = performance.now()
-    const [right, below] = tools?.room() ?? [0, 0], next = { left, top: high + height_of('print'), edge, tab: state.active, right, below, rects, glass: places(['glass']) }, text = JSON.stringify(next)
+    const [right, below] = tools?.room() ?? [0, 0], next = { left, top: high + height_of('print'), edge, tab: state.active, right, below, rects, glass: places(['glass']),
+        // The strip with the tabs, or all that is around the page, has the wallpaper alone.
+        clear: !root.classList.contains('clear') ? undefined : $('bar').hidden ? [0, 0, 0, 0] : side ? [left, high, edge, edge] : [0, $('tabs').hidden ? 0 : height_of('tabs'), 0, 0] }, text = JSON.stringify(next)
     for (const [name, size] of [['--left', begins], ['--end', end], ['--edge', edge], ['--right', end + right], ['--below', edge + below], ['--first', left]]) root.style.setProperty(name, size + 'px')
     if (text !== covered) covered = text, run('ui.cover', next)
 }
@@ -2357,6 +2391,9 @@ hemo.on('frame', f => {
     frame = f
     // The colour of the user for what is selected.
     for (const [name, part] of [['--mark', 35], ['--pick', 18]]) if (f?.accent) root.style.setProperty(name, `color-mix(in srgb, rgb(${f.accent}) ${part}%, var(--raised))`)
+    for (const [name, colour] of Object.entries(f?.theme ?? {})) root.style.setProperty('--of-' + name, colour)
+    root.classList.toggle('worn', !!f?.theme)
+    root.classList.toggle('clear', !!f?.clear)
     root.classList.toggle('framed', !!f)
     root.classList.toggle('large', !!f?.large)
     root.classList.toggle('lights', !!f?.room)
@@ -2386,6 +2423,7 @@ hemo.on('frame', f => {
 const ends = [0, 0]
 function make_room() {
     ;['paddingLeft', 'paddingRight'].forEach((name, i) => $('tabs').style[name] = ends[i] && !side ? ends[i] + 'px' : '')
+    root.style.setProperty('--ends', ends[1] + 'px')
     $('front').style.cssText = side && frame?.room ? `display: block; width: ${frame.room}px` : ''
     root.style.setProperty('--lights', (frame?.room ?? 0) + 'px')
 }

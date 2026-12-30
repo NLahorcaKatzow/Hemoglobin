@@ -81,7 +81,7 @@ fn Part.inside(p: Part, width: u32, height: u32) -> Option<Part> {
 
 /// Finishes pixels of row `y` of a window, from column `x` on. Those in `known`, from where to where in `row`, are the page's already, whose place in the
 /// window is `sheet`. `face` are the same pixels of the interface, which has the window's own size, and what is around the page is all its own. `filled` tells for each row where it
-/// has something over the page. `is_open`: a film shows through some pixels of the page, and all others are opaque.
+/// has something over the page. `is_open`: a film shows through some pixels of the page, and all others are opaque. Or `ground` is 0, and what is behind the window shines through the interface.
 priv fn compose(mut row: [u32], x: u32, y: u32, known: (u64, u64), face: [u32], filled: [(u32, u32)], sheet: Part, ground: u32, is_open: bool = false) {
     for i in 0..known.0 { row[i] = ground }
     for i in known.1..row.len { row[i] = ground }

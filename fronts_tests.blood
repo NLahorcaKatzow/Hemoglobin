@@ -311,6 +311,11 @@ test "the next window is as the last one was" {
                 b.let_keep()
                 assert last_font(b.options) == kept
             }
+            for on in [false, true] {
+                b.keep_theme(on)
+                b.let_keep()
+                assert last_theme(b.options) == on
+            }
             // So is whether it is dark, unless that goes by the desktop, and whether all pages are then.
             for dark in [Option<bool>.Some(true), .Some(false), .None] {
                 for pages in [true, false] {

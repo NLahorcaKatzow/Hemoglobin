@@ -344,7 +344,7 @@ priv fn obey(l: Line) needs { Kit, Pointer, std.Unsafe } {
             let _ = Kit.alarm(20)
             return
         }
-        .Belongs { .. } | .Launch { .. } | .Print { .. } | .Sign { .. } | .Unsign(_) | .CanSign => return
+        .Belongs { .. } | .Glass { .. } | .Launch { .. } | .Print { .. } | .Sign { .. } | .Unsign(_) | .CanSign => return
         .Loads { got, of, .. } => return show_loads(got, of)
         .Arrives { path, got, of } => return show_file(path, got, of)
         .Locate(on) => {

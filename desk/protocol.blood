@@ -92,6 +92,9 @@ pub enum Order {
     /// On Windows: when it restarts the computer for an update, it starts this program again afterwards, with these words. On a Mac, without any: the browser comes
     /// back by itself if this process breaks, so nobody has to say that it quit.
     Returns(str)
+    /// On Windows: the windows that come belong together, apart from those of other profiles, under a button of their own in the task bar. `id` is what Windows calls
+    /// it, and `title` what people do. Whoever pins it starts this program with these words. `icon`: a file, or nothing for the icon that the program has.
+    Belongs { id: str, title: str, words: str, icon: str }
     /// What plays in this window or could go on, for the display that the system has for that and for the keys on keyboards and headphones: `News.Pressed`.
     /// Or nothing does any more.
     Plays { id: u32, what: Option<Playing> }

@@ -5,18 +5,21 @@ namespace user32
 priv const TASKS: [(str, str); 2] = [("New window", "--new-window"), ("New private window", "--private")]
 
 /// Tells Windows, which keeps that until somebody says something else, so once is enough for the program that is here now.
-fn offer_tasks() needs { System } {
-    let (program, all_words) = (program_name(), "")
-    for (title, words) in TASKS { all_words.push(" $title $words") }
-    if keep("Tasks", "$program$all_words") { return }
+fn offer_tasks(head: u64) needs { System } {
+    let h = see<Head>(head)
+    let (program, all_words, whose, before) = (program_name(), "", lent_text(h.badge[3]), lent_text(h.words))
+    if before != "" { before.push(" ") }
+    for (title, words) in TASKS { all_words.push(" $title $before$words") }
+    if keep(if whose == "" { "Tasks" } else { "Tasks of $whose" }, "$program$all_words") { return }
     // `ICustomDestinationList`, and an `IObjectCollection` for what comes in there.
     let (list, all) = (classic_object("77f10cf0-3db5-4966-b520-b7c54fd35ed6", "6332debf-87b5-4670-90c0-5e57b408a49e"), classic_object("2d3468c1-36a7-43b6-ac24-d3f02fd9607a", "5632b1a4-e38a-400a-928a-d4cd63230295"))
     let (slots, an_array, gone) = (lend(0u32), lend(guid("92ca9dcd-5622-4bba-a805-5e9f541bd8c9")), lend(0u64))
+    if whose != "" { let _ = method(list, 3, [h.badge[3]]) }
     let _ = method(list, 4, [slots, an_array, gone])
     for (title, words) in TASKS {
         // An `IShellLinkW`. Its title is one of the properties that such a thing can have, and that one is a text (31).
         let link = classic_object("00021401-0000-0000-c000-000000000046", "000214f9-0000-0000-c000-000000000046")
-        let (properties, path, words, title) = (turned_to(link, "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), lend_text(program), lend_text(words), lend_text(title))
+        let (properties, path, words, title) = (turned_to(link, "886d8eeb-8cf2-4446-8d02-cdba1dbdcf99"), lend_text(program), lend_text("$before$words"), lend_text(title))
         let (its_title, value) = (lend([0x1068_4FF9_F29F_85E0u64, 0xD9B3_272B_0008_91AB, 2]), lend([31u64, title, 0]))
         for (of, place, a) in [(link, 20u64, [path, 0u64]), (link, 11, [words, 0]), (link, 17, [path, 0]), (properties, 6, [its_title, value]), (properties, 7, [0, 0]), (all, 5, [link, 0])] { let _ = method(of, place, a) }
         let_go([properties, link])
@@ -26,6 +29,45 @@ fn offer_tasks() needs { System } {
     let _ = method(list, 8, [])
     let_go([back(gone), all, list])
     for at in [slots, an_array] { Kit.free(at) }
+}
+
+priv fn lent_text(at: u64) -> str needs { System } { if at == 0 { "" } else { text_at(at, kernel(c"lstrlenW", [at]) & 0xFFFF) } }
+
+/// From now on windows are those of a profile: `Order.Belongs`.
+fn belong(head: u64, id: str, title: str, words: str, icon: str) needs { System } {
+    let faces = [0u64; 2]
+    if icon != "" {
+        let (path, an_icon, from_a_file) = (lend_text(icon), 1u64, 0x10u64)
+        // How wide the system wants the small one, and the one for the task bar.
+        for (i, which) in [(0u64, 49u64), (1, 11)] {
+            let wide = user(c"GetSystemMetrics", [which])
+            faces[i] = user(c"LoadImageW", [0, path, an_icon, wide, wide, from_a_file])
+        }
+        Kit.free(path)
+    }
+    let badge = [lend_text("\"${program_name()}\" $words"), lend_text(title), if faces[1] == 0 { 0 } else { lend_text("$icon,0") }, lend_text(id)]
+    set(head, Head { badge, words: lend_text(words), faces, ..see<Head>(head) })
+}
+
+/// Tells the task bar whose window this is, or before it goes takes that back, or Windows would keep it.
+/// https://learn.microsoft.com/windows/win32/properties/props-system-appusermodel-relaunchcommand
+fn mark(w: u64, is_on: bool) needs { System } {
+    let h = see<Head>(see<Pane>(own(w)).head)
+    if h.badge[3] == 0 { return }
+    if is_on { for i in 0..2u64 { if h.faces[i] != 0 { let _ = user(c"SendMessageW", [w, 0x80, i, h.faces[i]]) } } } else { let _ = user(c"ShowWindow", [w, 0]) }
+    let (kind, into, whose) = (lend(guid("886d8eeb-8cf2-4446-8d02-cdba1dbdcf99")), lend(0u64), guid("9f4c2855-9f79-4b39-a8d0-e1d42de1d5f3"))
+    let _ = call("shell32.dll", c"SHGetPropertyStoreForWindow", [w, kind, into])
+    Kit.free(kind)
+    let properties: u64 = back(into)
+    // The name comes last, as Windows looks at the others then.
+    for (number, text) in [(2u64, h.badge[0]), (4, h.badge[1]), (3, h.badge[2]), (5, h.badge[3])] {
+        if text == 0 { continue }
+        let (key, value) = (lend([whose[0], whose[1], number]), lend(if is_on { [31u64, text, 0] } else { [0u64; 3] }))
+        let _ = method(properties, 6, [key, value])
+        for at in [key, value] { Kit.free(at) }
+    }
+    let _ = method(properties, 7, [])
+    let_go([properties])
 }
 
 /// How far downloads are, in the same button. `Order.Loads`

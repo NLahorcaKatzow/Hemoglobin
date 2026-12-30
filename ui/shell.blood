@@ -331,6 +331,7 @@ pub fn open(move options: hemo.Options, addresses: [str], move wishes: hemo.wind
     options.trusts = d.display.trusts()
     if !has_agents {
         if !is_private { d.display.returns(options.profile) }
+        d.display.belongs(if is_private { options.private_of } else { options.profile })
         d.last = hemo.last_shape(options)
         d.little = hemo.last_little(options)
         d.side = hemo.last_side(options)
@@ -363,9 +364,12 @@ pub fn open(move options: hemo.Options, addresses: [str], move wishes: hemo.wind
             open_private(mut d, b, addresses)
         } else {
             shells[0].begin(mut d, mut b, b.front())
+            if (again || b.begins_again()) && !b.last_tabs().is_empty() {
+                shells[0].act(mut d, mut b, "new tab")
+                shells[0].reopen(mut b, calm)
+            }
             for a in addresses { let _ = b.open_tab(a, true) }
             if b.tabs.is_empty() { shells[0].act(mut d, mut b, "new tab") }
-            if again { shells[0].reopen(mut b, calm) }
         }
         b.look_for_newer()
         b.look_for_lists()
@@ -1652,7 +1656,7 @@ priv fn describe_settings(d: Desktop, b: hemo.Browser) -> str needs { Desk } {
     if !b.is_private() { out.push("\"dark\":\"${hemo.dark_word(d.dark)}\",\"night\":${d.night}") }
     if !b.is_private() && b.profile.own != "" {
         out.push("\"zoom\":${(b.profile.default_zoom * 100.0).round().to_u32()}")
-        out.push("\"places\":${b.profile.lists_places},\"small\":${b.has_small_links()},\"newer\":${b.looks_for_newer()}")
+        out.push("\"places\":${b.profile.lists_places},\"small\":${b.has_small_links()},\"newer\":${b.looks_for_newer()},\"again\":${b.begins_again()}")
         if can_guess { out.push("\"guess\":$guesses") }
     }
     "{${std.text.join(out, ",")}}"
@@ -1676,6 +1680,7 @@ priv fn change_setting(mut d: Desktop, mut b: hemo.Browser, what: str, on: bool,
         "grants" => b.forget_grants(to)
         "small" => b.keep_small_links(on)
         "newer" => b.let_look(on)
+        "again" => b.begin_again(on)
         "guess" => b.let_guess(on)
         _ => return what == "search" && b.search_with(to)
     }

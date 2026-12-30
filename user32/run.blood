@@ -61,6 +61,11 @@ struct Head {
     browser: u64 = 0
     returns: u64 = 0
     begun: u64 = 0
+    /// The profile, for the task bar: what starts it, how it is called, its icon and what Windows calls it, as texts or 0. `words` are those of `Order.Belongs`,
+    /// and `faces` the small icon and the large one: `belong`.
+    badge: [u64; 4] = [0; 4]
+    words: u64 = 0
+    faces: [u64; 2] = [0; 2]
 }
 
 /// The messages of our own threads: orders, with the place of the first one in the second word, and for the thread for beats a window that wants one, or one that came to
@@ -459,6 +464,7 @@ priv fn obey(head: u64, order: desk.Order) needs { System } {
             let _ = kernel(c"RegisterApplicationRestart", [words, not_after_a_crash | nor_if_it_hangs])
             return set(head, Head { returns: words, browser: the_browser(), ..see<Head>(head) })
         }
+        .Belongs { id, title, words, icon } => return belong(head, id, title, words, icon)
         .Notify { id, title, text, buttons, across, pixels, stays } => return notify(head, id, title, text, buttons, png_of(across, pixels), stays)
         .NotifyEnds(id) => return end_notice(head, id)
         .Plays { id, what } => return show_media(head, find(head, id) ?? 0, what)
@@ -641,7 +647,7 @@ priv fn on_order(w: u64, what: u32, a: u64, b: u64) -> u64 {
         if what == 0x113 { // WM_TIMER
             let _ = user(c"KillTimer", [w, a])
             if a == LOOK_AGAIN { look_around(own(w)) } else if a == GOES_ON { tell_place(own(w)) } else if a == ASKED { hear_access(own(w)) } else if a == CARD_RESTS { rest_cards(own(w)) } else if a == ONCE_MORE { give_again(own(w)) } else {
-                offer_tasks()
+                offer_tasks(own(w))
                 watch_lock(w)
             }
             return 0

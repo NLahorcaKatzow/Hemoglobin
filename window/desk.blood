@@ -124,6 +124,14 @@ pub fn Display.returns(mut d: Display, profile: str) {
     if std.os.target() is .Windows | .MacOs { want(mut d, .Returns(if std.os.windows() { std.sys.win_build_command_line("--again", ["--profile", profile.clone()]) } else { "" })) }
 }
 
+/// On Windows each profile but the usual one has a button of its own in the task bar, with the icon that lies in its folder as `icon.ico`.
+pub fn Display.belongs(mut d: Display, profile: str) needs { std.sys.Env, std.sys.Fs } {
+    if !(std.os.target() is .Windows) || profile is "" | "default" { return }
+    let icon = "${hemo.profile_folder(profile)}/icon.ico"
+    if !(std.sys.Fs.exists(icon) ?? false) { icon = "" }
+    want(mut d, .Belongs { id: "Hemoglobin.${hemo.file_name(profile)}", title: "Hemoglobin $profile", words: std.sys.win_build_command_line("--profile", [profile.clone()]), icon: icon.replace("/", "\\") })
+}
+
 /// The user wants this of the browser whose guest we are: `Display.start_guest`.
 pub fn Display.pass_on_pick(mut d: Display, what: str) { want(mut d, .Pick(what.clone())) }
 

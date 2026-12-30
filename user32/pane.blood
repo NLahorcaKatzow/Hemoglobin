@@ -135,6 +135,7 @@ fn open_window(head: u64, id: u32, title: str, width: f32, height: f32, dark: bo
     let (wide, high) = (pixels(width, scale), pixels(height, scale))
     set(own_at, Pane { width: wide.to_u32(), height: high.to_u32(), drops: take_drops(w), ..see<Pane>(own_at) })
     wear(w)
+    mark(w, true)
     // Otherwise it is where Windows would put it, and in any case so that all of it is on the screen.
     let (r, free, (edge, above), stays, frame_is_new) = (lend(Rect {}), screen_of(w).free, around(w), 0x14u64, 0x20u64)
     let _ = user(c"GetWindowRect", [w, r])
@@ -160,6 +161,7 @@ fn close_window(head: u64, w: u64) needs { System } {
     hide_things(w)
     if see<Head>(head).plays_in == w { show_media(head, 0, .None) }
     end_print(p.paper)
+    mark(w, false)
     let_go([p.keys])
     let _ = user(c"SetWindowLongPtrW", [w, n(OWN), 0])
     let h = see<Head>(head)

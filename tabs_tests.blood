@@ -470,6 +470,19 @@ test "a new tab lists where somebody often goes, unless they don't want that, an
     } }
 }
 
+test "it begins with the tabs of the last time for whoever wants that" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sockets, Paper, std.tasks.PoolTasks } { provide { std.sys.Env.Test } {
+        with_lab(true) { mut b =>
+            assert !b.begins_again()
+            for on in [true, false] {
+                b.begin_again(on)
+                b.let_keep()
+                assert b.begins_again() == on && Profile.open("test", "").begins_again == on
+            }
+        }
+    } }
+}
+
 test "a tab that was only for a download closes again" {
     provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sockets, Paper, std.tasks.PoolTasks } { provide { std.sys.Env.Test } {
         with_lab(true) { mut b =>

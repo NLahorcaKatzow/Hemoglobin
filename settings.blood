@@ -1,6 +1,6 @@
 /// The settings are a tab that the window draws, like an empty one. No address leads there, so neither a website nor an agent gets to them.
 /// Whoever has somebody beside them, or shares their screen, may not want a new tab to list their bookmarks and where they often go: then the profile has `off` in
-/// the text file `places`.
+/// the text file `places`. Whoever wants to go on where they were has `tabs` in the file `start`.
 namespace hemo
 
 /// Shows them in the tab of this window that has them, or in the place of an empty one, or in a new one.
@@ -17,4 +17,14 @@ fn lists_places_in(folder: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read_
 pub fn Browser.list_places(mut b: Browser, on: bool) needs { Machine } {
     b.profile.lists_places = on
     if b.profile.own != "" { b.keep("${b.profile.own}/places", std.bytes.of_str(if on { "on\n" } else { "off\n" })) }
+}
+
+fn begins_again_in(folder: str) -> bool needs { std.sys.Fs } { (std.sys.Fs.read_text("$folder/start") ?? "").trim() == "tabs" }
+
+/// Whether it begins with the tabs of the last time.
+pub fn Browser.begins_again(b: Browser) -> bool { b.profile.begins_again }
+
+pub fn Browser.begin_again(mut b: Browser, on: bool) needs { Machine } {
+    b.profile.begins_again = on
+    if b.profile.own != "" { b.keep("${b.profile.own}/start", std.bytes.of_str(if on { "tabs\n" } else { "empty\n" })) }
 }

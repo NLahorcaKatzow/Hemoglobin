@@ -93,17 +93,25 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
 }
 .worn .you { color: var(--of-accent_text); }
 .worn.side[data-colour]:not([data-colour=sand]) { --under: color-mix(in srgb, var(--dot) 14%, var(--of-window)); --strip: var(--under); }
-/* What is behind the window shines through: below the tabs that is the wallpaper alone, and the more letters there are the less of it. */
-.worn.clear { --strip: color-mix(in srgb, var(--under) 30%, transparent) !important; --bar: color-mix(in srgb, var(--of-content) 78%, transparent); --ground: color-mix(in srgb, var(--of-content) 62%, transparent); }
+/* What is behind the window shines through around the tabs, half of it, so that the buttons of the window stand out from anything. Each tab has the colour that Windows gives
+   those, Mica Alt without a wallpaper: the real one is below the glass. The one in front goes on in the bar. */
+.worn.clear { --mica: color-mix(in srgb, var(--under) 30%, light-dark(#dadada, #0a0a0a)); --strip: color-mix(in srgb, var(--under) 50%, transparent) !important; --ground: var(--of-content); }
+.worn.clear:not(.side) { --bar: var(--of-window); }
 .clear .fresh { --bar: var(--ground); }
-/* Nothing of the bar is below the tabs, and bare glass would light up its line. */
 .clear:not(.side) #bar { background: none; border-color: var(--bar); }
 .clear:not(.side) :is(#row, #shelf) { background: var(--bar); }
-/* The bar below is hardly another colour than the strip. */
-.clear:not(.side) .tab[aria-selected=true] { background: var(--press); }
+.clear .tab { background: var(--mica); }
+.clear .tab:hover { background: color-mix(in srgb, var(--ink) 9%, var(--mica)); }
+.clear .tab[aria-selected=true] { background: var(--bar); }
+.clear.side .tab[aria-selected=true] { background: var(--raised); }
+/* At the side there are words on the glass, too. */
+.worn.clear.side { --strip: color-mix(in srgb, var(--under) 65%, transparent) !important; }
+.clear.side #bar { --soft: var(--ink); }
+.clear .behind .tab { opacity: 1; }
+.clear:not(.side) .tab::before { display: none; }
 .clear:not(.side) #start { clip-path: inset(var(--top) 0 0 0); }
 /* Tabs that have no room go below the buttons of the window, and would shine through those. */
-.clear:not(.side) #tabs { clip-path: inset(0 var(--ends, 0px) 0 0); }
+.clear:not(.side) #tabs { gap: 5px; clip-path: inset(0 var(--ends, 0px) 0 0); }
 .clear:not(.side) #tail { width: var(--ends, 0px); justify-content: flex-end; }
 .clear.away #bar { background: var(--raised); }
 @media (prefers-contrast: more) { :root { --line: var(--ink); --soft: var(--ink); } }
@@ -1386,8 +1394,8 @@ function cover() {
     const boxes = JSON.stringify(places(['visitor', 'offer', 'plea', 'passkey', 'dialog']))
     if (boxes !== stood) stood = boxes, asked_at = performance.now()
     const [right, below] = tools?.room() ?? [0, 0], next = { left, top: high + height_of('print'), edge, tab: state.active, right, below, rects, glass: places(['glass']),
-        // The strip with the tabs, or all that is around the page, has the wallpaper alone.
-        clear: !root.classList.contains('clear') ? undefined : $('bar').hidden ? [0, 0, 0, 0] : side ? [left, high, edge, edge] : [0, $('tabs').hidden ? 0 : height_of('tabs'), 0, 0] }, text = JSON.stringify(next)
+        // The strip with the tabs has glass, or all that is around the page.
+        clear: !root.classList.contains('clear') ? undefined : [0, 0, 0, $('bar').hidden ? innerHeight : side ? 0 : innerHeight - ($('tabs').hidden ? 0 : height_of('tabs'))] }, text = JSON.stringify(next)
     for (const [name, size] of [['--left', begins], ['--end', end], ['--edge', edge], ['--right', end + right], ['--below', edge + below], ['--first', left]]) root.style.setProperty(name, size + 'px')
     if (text !== covered) covered = text, run('ui.cover', next)
 }

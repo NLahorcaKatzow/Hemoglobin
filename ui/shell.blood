@@ -70,7 +70,7 @@ priv struct Shell {
     height: u32
     was_wide: f32 = 0.0
     look: Look
-    /// How far what shines through it is from its edges, in CSS pixels, by the interface, and whether something does: `Shell.is_clear`.
+    /// How far the glass is from its edges, in CSS pixels, by the interface, and whether it has some: `Shell.is_clear`.
     clear: [f32; 4] = [0.0; 4]
     was_clear: bool = false
     /// The user wants it to fill the screen, or something in the page does.

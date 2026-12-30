@@ -1289,11 +1289,11 @@ test "whoever has colours of another program can go without them" {
     assert wrong == "" && here.contains("The colours of rustyfiles, and glass") && asked.any({ x => x.contains("{\"what\":\"theme\",\"to\":false}") })
 }
 
-test "glass begins below the tabs, or with the page beside them, and only a window with some names its place" {
+test "glass ends with the tabs above the page, or is all around it, and only a window with some names its place" {
     let t = hemo.Tab { id: 1, page: 1, live: 1, url: "https://a.example/", title: "A", session: Map.new(), told: Set.new() }
     let state = "{\"name\":\"state\",\"data\":${describe(0, [t], [], 1, false, false, false, [])}}"
     let theme = Theme { dark: true, colours: [0x1B17_14FF; 12] }
-    for (side, clear, want) in [("{SIDE}", true, "0 36 0 0"), ("side 240", true, "240 30 8 8"), ("{SIDE}", false, "")] {
+    for (side, clear, want) in [("{SIDE}", true, "0 0 0 564"), ("side 240", true, "0 0 0 0"), ("{SIDE}", false, "")] {
         let frame = "{\"name\":\"frame\",\"data\":{\"buttons\":\":minimize,maximize,close\",\"corner\":true,\"large\":false,\"theme\":${theme.text()},\"clear\":$clear}}"
         let (asked, wrong, _) = interface_told([frame, state.clone()], [], [], 1000.0, "", 1, .None, 0, side)
         let at = last_cover(asked)?.get("clear") ?? std.json.Value.Null

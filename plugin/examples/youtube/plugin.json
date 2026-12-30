@@ -1,0 +1,1 @@
+{ "pages": ["https://*.youtube.com/*", "https://www.youtube-nocookie.com/*"], "quiet": true }

@@ -94,11 +94,69 @@ test "ads and trackers are left out unless the user wants them, but not for agen
     } }
 }
 
+test "what lists say is left out as well, and hidden" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sockets, Paper, std.tasks.PoolTasks } { provide { std.sys.Env.Test } {
+        with_lab(true) { mut b =>
+            b.options.only_opens = true
+            let ad = "https://ad.doubleclick.net/x.js"
+            let (id, top) = b.pretend_tab("https://www.news.example/a")
+            let (_, free) = b.pretend_tab("https://free.example/")
+            let frame = b.pretend(.Child(top), 3, "https://films.example/")
+            let inner = b.pretend(.Child(frame), 4, "about:srcdoc")
+            assert !b.is_left_out(top, "https://www.news.example/ads/1.js") && b.hidden_for(top, "https://www.news.example/a").0 == ""
+            b.lists = lists_in(["/ads/\n||else.example^\n||films.example/x$domain=films.example\n@@||free.example^$document\n@@/fine.js\n##.ad-box\nnews.example###top"])
+            // What a website serves itself, too, but not itself as a whole.
+            assert b.is_left_out(top, "https://www.news.example/ads/1.js") && !b.is_left_out(top, "https://www.news.example/1.js") && b.is_left_out(top, "https://else.example/")
+            let (_, own) = b.pretend_tab("https://else.example/")
+            assert !b.is_left_out(own, "https://cdn.else.example/1.js")
+            // A frame asks for itself, and one without an address for the one around it.
+            assert !b.is_left_out(top, "https://films.example/x") && b.is_left_out(frame, "https://films.example/x") && b.is_left_out(inner, "https://films.example/x")
+            // They have a say about our own names.
+            assert b.is_left_out(top, ad) && !b.is_left_out(top, "https://ad.doubleclick.net/fine.js") && !b.is_left_out(free, ad)
+            let (rules, names) = b.hidden_for(top, "https://www.news.example/a")
+            assert rules == page.hiding_rule("#top") && names == [page.name_mark('.', b"ad-box")]
+            assert b.hidden_for(free, "https://free.example/").1.is_empty() && b.hidden_for(top, "about:blank").1.is_empty()
+            // Plugins that are a part of this go by the same switch.
+            b.plugins.push(Plugin { name: "x", pages: ["https://*/*"], requests: [], script: "1", is_quiet: true, page: 0 })
+            assert b.scripts_for(top, "https://www.news.example/a") == ["1"] && b.scripts_for(free, "https://free.example/").is_empty()
+            b.set_quiet_here(id, false)
+            assert !b.is_left_out(top, "https://else.example/") && b.hidden_for(top, "https://www.news.example/a").1.is_empty() && b.scripts_for(top, "https://www.news.example/a").is_empty()
+            b.options.only_opens = false
+            assert b.hidden_for(own, "https://else.example/").1.is_empty()
+        }
+    } }
+}
+
+test "a list that comes is kept and read, and a page in its place is not" {
+    provide { std.sys.Host, std.os.Libc, std.sys.ProcSys, Sockets, Paper, std.tasks.PoolTasks } { provide { std.sys.Env.Test } {
+        with_lab(true) { mut b =>
+            let folder = "${cache_folder()}/lists"
+            // The others are there and new, so nothing goes out.
+            std.sys.Fs.make_dir_all(folder) ?? ()
+            for name in ["easyprivacy.txt", "easylistspanish.txt"] { std.sys.Fs.write_atomic("$folder/$name", b"[Adblock Plus 2.0]\n||others.example^\n") ?? () }
+            for (text, is_list) in [("<html>Sign in", false), ("[Adblock Plus 2.0]\n||ads.example^\n", true)] {
+                b.list_news = ListNews { asks: 7, is_read: true }
+                b.hear_for(7, .Head(text_head("https://easylist.to/easylist/easylist.txt", "text/plain")))
+                b.hear_for(7, .Body { id: 0, data: std.bytes.of_str(text), done: true })
+                assert (std.sys.Fs.exists("$folder/easylist.txt") ?? false) == is_list && b.list_news.asks == 0 && !b.list_news.is_newer
+            }
+            let until = std.sys.Clock.now() + 10 * SECOND
+            while b.lists.is_empty() && std.sys.Clock.now() < until {
+                std.sys.Clock.sleep(std.time.millis(1))
+                b.hear_chores()
+            }
+            assert b.lists.leaves_out(ListAsk.new("https://ads.example/", "news.example", true, FOR_IMAGE)).is_some() && b.lists.leaves_out(ListAsk.new("https://others.example/", "news.example", true, FOR_IMAGE)).is_some()
+        }
+    } }
+}
+
 /// What the scripts of a page write into its console while everything is left out that they ask for.
-priv fn noted(source: str) -> str {
+priv fn noted(source: str, hides: str = "", hidden_names: Vec<u64> = []) -> str {
+    let hidden_names = hidden_names.clone()
+    hidden_names.sort()
     let (p, now, said): (page.Page, f64, Vec<str>) = (page.Page.new(), 1.0e12, [])
     p.hear(.Start { view: DEFAULT_VIEW, seed: [1, 2, 3], picture: .Frames, around: .None }, now)
-    p.hear(.Open(page.Opening { url: "https://news.example/", ..page.Opening.blank() }), now)
+    p.hear(.Open(page.Opening { url: "https://news.example/", hides, hidden_names, ..page.Opening.blank() }), now)
     p.hear(.Head(page.Head { id: 0, url: "https://news.example/", redirected: false, status: 200, status_text: "", headers: [("content-type", "text/html;charset=utf-8")], visibility: .Basic }), now)
     p.hear(.Body { id: 0, data: std.bytes.of_str(source), done: true }, now)
     let end = now + 1000.0
@@ -199,4 +257,19 @@ test "calls that a page puts in the place of Google's don't come back to it with
           console.log(JSON.stringify(all.getTargetingMap()))
         }] }
         </script><script async src="https://securepubads.g.doubleclick.net/tag/js/gpt.js"></script>"##) == "{\"b\":[\"2\"],\"c\":[\"3\",\"4\"]}"
+}
+
+test "what the user wants hidden is, also if it comes later, and websites can't undo that" {
+    assert noted(r##"<style>.ad-box, #top { display: block !important; height: 9px } p { height: 9px; margin: 0 }</style>
+        <div id=top style="display: block !important">x</div><div class="ad-box" id=a>x</div><p id=b class="ad-boxes">x</p><div id=c></div><p id=d>x</p><script>
+        const say = () => console.log(['top', 'a', 'b', 'c', 'd'].map(x => document.getElementById(x).offsetHeight).join())
+        say()
+        c.attachShadow({ mode: 'open' }).innerHTML = '<style>div { height: 5px }</style><div class="ad-box">x</div>'
+        d.className = 'late-ad'
+        say()
+        document.adoptedStyleSheets = [new CSSStyleSheet]
+        d.className = ''
+        say()
+        console.log(document.styleSheets.length)
+        </script>"##, page.hiding_rule("#top"), [page.name_mark('.', b"ad-box"), page.name_mark('.', b"late-ad")]) == "0,0,9,0,9, 0,0,9,5,0, 0,0,9,5,9, 1"
 }

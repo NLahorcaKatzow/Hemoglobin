@@ -1,0 +1,90 @@
+/// Fetches the lists that `quiet_lists.blood` reads, as the names in `quiet_names.blood` are only those that many websites have. They stay in a folder
+/// that all profiles share, and nothing of them comes with this program. A window asks for new ones every few days, without cookies, for as long as
+/// "Block ads and trackers" is on. Until they are there, or if they never come, our own names have to do.
+namespace hemo
+
+/// The files, where they come from, and for which language they are, or for all.
+priv const LISTS: [(str, str, str); 3] = [
+    ("easylist.txt", "https://easylist.to/easylist/easylist.txt", ""),
+    ("easyprivacy.txt", "https://easylist.to/easylist/easyprivacy.txt", ""),
+    ("easylistspanish.txt", "https://easylist-downloads.adblockplus.org/easylistspanish.txt", "es"),
+]
+/// They say themselves that they are good for four days.
+priv const LISTS_STAY: i64 = 4 * 24 * 3600
+/// When to look again whether they are, or whether one that didn't come does now.
+priv const LOOK_AGAIN: u64 = 4 * 3600 * SECOND
+/// No list is that long.
+priv const LARGEST_LIST: u64 = 32 * 1024 * 1024
+
+struct ListNews {
+    /// The request that is on its way, or 0, for which of the lists, and what has come.
+    asks: u32 = 0
+    which: u64 = 0
+    body: Vec<u8> = []
+    /// When to look again, on the clock of `wait`.
+    due: u64 = std.u64.MAX
+    /// Somebody reads them, or did. And some are newer than that.
+    is_read: bool = false
+    is_newer: bool = false
+}
+
+priv fn Browser.list_files(b: Browser) -> Vec<(str, str)> needs { std.sys.Env } {
+    let folder = "${cache_folder()}/lists"
+    [("$folder/$file", address.clone()) for (file, address, language) in LISTS if language == "" || b.languages.any({ x => x.starts_with(language) })]
+}
+
+/// For a window that begins, a user who turns it on, and then every few hours. A private one goes by what is there, and asks for nothing by itself.
+pub fn Browser.look_for_lists(mut b: Browser) needs { Machine } {
+    if b.quiet() != "on" { return }
+    b.list_news.due = std.sys.Clock.now() + LOOK_AGAIN
+    if !b.list_news.is_read { b.read_lists() }
+    if b.list_news.asks == 0 && b.profile.folder != "" { b.fetch_list(0) }
+}
+
+priv fn Browser.read_lists(mut b: Browser) needs { Machine } {
+    b.list_news.is_read = true
+    b.list_news.is_newer = false
+    let _ = b.chores.jobs.send(.Lists([file for (file, _) in b.list_files()]))
+}
+
+/// Asks for the first list from number `from` on that is missing or old.
+priv fn Browser.fetch_list(mut b: Browser, from: u64) needs { Machine } {
+    let number = std.mem.replace(mut b.list_news.asks, 0)
+    b.list_news.body = []
+    if number != 0 {
+        b.net.forget(number)
+        b.net.drop_user(number)
+    }
+    let all = b.list_files()
+    for i in from..all.len() {
+        let age = if (try std.sys.Fs.stat(all[i].0)) is .Ok(about) { wall_seconds() - about.modified.ns / SECOND.to_i64() } else { LISTS_STAY }
+        // The clock can have gone back since.
+        if age >= 0 && age < LISTS_STAY { continue }
+        b.list_news.which = i
+        b.list_news.asks = b.take_number()
+        return b.net.navigate(b.list_news.asks, .None, typed(all[i].1), net.Who { user: b.list_news.asks, fresh: true })
+    }
+    if b.list_news.is_newer { b.read_lists() }
+}
+
+/// A part of a list. One that doesn't come is asked for the next time.
+fn Browser.hear_list(mut b: Browser, move m: page.In) needs { Machine } {
+    let next = b.list_news.which + 1
+    match move m {
+        .Head(h) => if h.status != 200 { b.fetch_list(next) }
+        .Body { data, done, .. } => {
+            b.list_news.body.append_move(data)
+            if b.list_news.body.len() > LARGEST_LIST { return b.fetch_list(next) }
+            if !done { return }
+            let body = std.mem.take(mut b.list_news.body)
+            // A network that wants a sign-in first answers with a page.
+            if b.list_files().get_cloned(b.list_news.which) is .Some((file, _)) && std.text.from_utf8_lossy(body[..std.num.min(body.len(), 100)]).starts_with("[Adblock") {
+                make_private(std.path.parent(file) ?? "")
+                if (try std.sys.Fs.write_atomic(file, body)) is .Ok(_) { b.list_news.is_newer = true }
+            }
+            b.fetch_list(next)
+        }
+        .Failed { .. } => b.fetch_list(next)
+        _ => {}
+    }
+}

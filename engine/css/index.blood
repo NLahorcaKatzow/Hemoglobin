@@ -235,6 +235,7 @@ fn Cascade.name_frames(mut k: Cascade, mut c: Css, name: (u32, dom.Word), poses:
 /// The sheets that apply, by the root of their tree and in the order that they do.
 fn Cascade.standing(k: Cascade, d: dom.Dom) -> Vec<(dom.NodeId, Vec<Stood>)> {
     let roots: Map<dom.NodeId, Vec<Owned>> = Map.new()
+    if k.hides != NOTHING { roots.push_entry(dom.DOCUMENT, Owned { node: dom.DOCUMENT, sheet: k.hides, media: "", on: true }) }
     for o in k.owned { if o.on && !k.sheets[o.sheet].off { roots.push_entry(d.root(o.node), o.clone()) } }
     let marks: Map<u32, (u64, bool, Vec<u64>, bool)> = Map.new()
     let out: Vec<(dom.NodeId, Vec<Stood>)> = []
@@ -340,7 +341,8 @@ fn Cascade.gather_tree(mut k: Cascade, mut c: Css, i: u32, kept: Vec<Option<u64>
         for x in k.stood[i].view_of()[..j] { if x.sheet == sheet { g.copy += 1 } }
         g.scope = if k.sheets[sheet].for_cues { k.add_scope(NO_LIST, NO_LIST, g.owner, 0) } else { 0 }
         let before = k.blocks.len()
-        k.gather(mut c, sheet, PAGE, 0, mut g)
+        // What the user wants hidden counts more than all that the page says.
+        k.gather(mut c, sheet, if sheet == k.hides { BROWSER } else { PAGE }, 0, mut g)
         g.scope = 0
         if !g.only_names { k.stood[i][j].blocks = span(before, k.blocks.len()) }
     }

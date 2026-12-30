@@ -389,6 +389,7 @@ fn Page.open(mut p: Page, move o: Opening) {
     // The first size is no other one.
     p.screen.resized = false
     web.opened(mut p)
+    p.begin_hiding()
     web.keep_aim(mut p, move aim)
     if web.preload_call(mut p) is .Some((f, words)) { p.first.push_back(.Call { f, this: js.UNDEFINED, args: [words] }) }
 }

@@ -1,0 +1,388 @@
+/// The lists that many blockers share, in the form that Adblock Plus gave them: `||ads.example^$script,third-party` leaves requests out, `@@` in front
+/// lets them through again, and `news.example##.banner` hides something. `quiet_news.blood` fetches them, and `quiet.blood` asks. Here is what they say.
+///
+/// Lines that ask for more than that are skipped: patterns with regular expressions, scripts, and other headers.
+namespace hemo
+
+/// What a request is for, as bits, and behind that what a whole page is let off: hiding by general rules, all hiding, and everything.
+const FOR_SCRIPT: u32 = 1
+const FOR_IMAGE: u32 = 2
+const FOR_STYLE: u32 = 4
+const FOR_FETCH: u32 = 8
+const FOR_FRAME: u32 = 16
+const FOR_FONT: u32 = 32
+const FOR_MEDIA: u32 = 64
+const FOR_SOCKET: u32 = 128
+const FOR_PING: u32 = 256
+const FOR_OTHER: u32 = 512
+const ANY_REQUEST: u32 = 1023
+const PAGE_SHOWS_GENERAL: u32 = 1024
+const PAGE_SHOWS_ALL: u32 = 2048
+const PAGE_HAS_ALL: u32 = 4096
+/// A tab that opens by itself. Nobody asks for that so far.
+priv const FOR_TAB: u32 = 8192
+
+/// Longer addresses count by their start, and longer lines say nothing.
+priv const MOST_ADDRESS: u64 = 4096
+priv const MOST_LINE: u64 = 16_384
+
+@derive(Copy, Eq)
+enum Whose { Any, Own, Others }
+
+struct ListRule {
+    /// In small letters.
+    pattern: str
+    kinds: u32
+    whose: Whose
+    /// The websites that it is for, with `|` between them and `~` before those that it isn't for.
+    sites: str
+}
+
+/// Rules by a word that has to be in the address, or without one.
+struct ListTable {
+    rules: Vec<ListRule> = []
+    by_word: Vec<(u64, u32)> = []
+    others: Vec<u32> = []
+}
+
+struct HidingRule {
+    /// As in `ListRule`, but with `,` between them.
+    sites: str
+    selector: str
+}
+
+struct Lists {
+    /// What hides something wherever it is: names with a sign before them, `page.name_mark`, and all other selectors.
+    names: Vec<u64> = []
+    general: Vec<str> = []
+    /// Names of hosts for which no more is said, in general or on websites of others. Nearly all lines are like that.
+    priv hosts: Vec<u64> = []
+    priv far_hosts: Vec<u64> = []
+    priv blocks: ListTable = ListTable {}
+    priv lets: ListTable = ListTable {}
+    /// Those for some websites, and what these show all the same: by `page.name_mark` of each website, or 0 where a rule only says where it doesn't count.
+    priv hides: Vec<HidingRule> = []
+    priv hides_at: Vec<(u64, u32)> = []
+    priv shows: Vec<HidingRule> = []
+    priv shows_at: Vec<(u64, u32)> = []
+}
+
+/// A request, as the lists look at it.
+struct ListAsk {
+    /// In small letters.
+    address: str
+    /// Where its host is in there.
+    from: u64
+    to: u64
+    words: Vec<u64>
+    /// The host of the page that asks, and whether that is another website.
+    by: str
+    is_far: bool
+    kinds: u32
+}
+
+fn ListAsk.new(address: str, by: str, is_far: bool, kinds: u32) -> ListAsk {
+    let all: [u8] = address
+    let lower: str = std.text.lower(address[..address.floor_char_boundary(std.num.min(all.len, MOST_ADDRESS))])
+    let bytes: [u8] = lower
+    let from = if (try lower.find("://")) is .Ok(i) { i + 3 } else { 0 }
+    let to = from
+    while to < bytes.len && !(bytes[to] is '/' | ':' | '?' | '#') { to += 1 }
+    let words: Vec<u64> = []
+    let i: u64 = 0
+    while i < bytes.len {
+        let start = i
+        while i < bytes.len && is_in_word(bytes[i]) { i += 1 }
+        if i > start + 1 { words.push(page.name_mark(0, bytes[start..i])) }
+        i += 1
+    }
+    ListAsk { address: lower.clone(), from, to, words, by: by.clone(), is_far, kinds }
+}
+
+priv fn is_in_word(c: u8) -> bool { std.text.is_ascii_alnum(c) || c == '%' }
+
+/// The first place in a sorted list that isn't before `mark`.
+priv fn first_at(all: [(u64, u32)], mark: u64) -> u64 {
+    let (from, to) = (0u64, all.len)
+    while from < to {
+        let i = from + (to - from) / 2
+        if all[i].0 < mark { from = i + 1 } else { to = i }
+    }
+    from
+}
+
+/// Whether a rule for these websites counts on this host. The longest name that fits decides.
+priv fn counts_at(sites: str, between: u8, host: str) -> bool {
+    if sites == "" { return true }
+    let all: [u8] = sites
+    let name: [u8] = host
+    let (best, answer, has_some, i) = (0u64, false, false, 0u64)
+    while i < all.len {
+        let is_not = all[i] == '~'
+        if is_not { i += 1 }
+        let start = i
+        while i < all.len && all[i] != between { i += 1 }
+        let site = all[start..i]
+        i += 1
+        if !is_not { has_some = true }
+        if site.len <= best || site.len > name.len || site.len < name.len && name[name.len - site.len - 1] != '.' { continue }
+        if std.bytes.eq(site, name[name.len - site.len..]) {
+            best = site.len
+            answer = !is_not
+        }
+    }
+    if best == 0 { !has_some } else { answer }
+}
+
+priv fn is_between(c: u8) -> bool { !(std.text.is_ascii_alnum(c) || c is '_' | '-' | '.' | '%' || c >= 0x80) }
+
+/// Whether an address goes on like the pattern from `at` on. `*` is anything, and `^` a sign between words, or the end.
+priv fn goes_on(pattern: [u8], address: [u8], at: u64, to_end: bool) -> bool {
+    let (i, j, star, back) = (0u64, at, std.u64.MAX, 0u64)
+    loop {
+        if i == pattern.len && (!to_end || j == address.len) { return true }
+        if i < pattern.len {
+            if pattern[i] == '*' {
+                i += 1
+                star = i
+                back = j
+                continue
+            }
+            if j < address.len && (pattern[i] == address[j] || pattern[i] == '^' && is_between(address[j])) {
+                i += 1
+                j += 1
+                continue
+            }
+            if j == address.len && pattern[i] == '^' { i += 1; continue }
+        }
+        if star == std.u64.MAX || back >= address.len { return false }
+        back += 1
+        j = back
+        i = star
+    }
+}
+
+priv fn fits_pattern(pattern: str, a: ListAsk) -> bool {
+    let all: [u8] = pattern
+    let address: [u8] = a.address
+    let to_end = all.len > 0 && all[all.len - 1] == '|'
+    let end = if to_end { all.len - 1 } else { all.len }
+    if pattern.starts_with("||") {
+        if end < 2 { return false }
+        for i in a.from..a.to { if (i == a.from || address[i - 1] == '.') && goes_on(all[2..end], address, i, to_end) { return true } }
+        return false
+    }
+    if end > 0 && all[0] == '|' { return goes_on(all[1..end], address, 0, to_end) }
+    if end == 0 { return true }
+    let first = all[0]
+    for i in 0..address.len { if (first == address[i] || first is '^' | '*') && goes_on(all[..end], address, i, to_end) { return true } }
+    false
+}
+
+priv fn ListRule.fits(r: ListRule, a: ListAsk) -> bool {
+    r.kinds & a.kinds != 0 && (r.whose == .Any || (r.whose == .Others) == a.is_far) && counts_at(r.sites, '|', a.by) && fits_pattern(r.pattern, a)
+}
+
+/// The pattern of a rule that fits, or nothing.
+priv fn ListTable.find(t: ListTable, a: ListAsk) -> Option<str> {
+    for w in a.words {
+        let i = first_at(t.by_word, w)
+        while i < t.by_word.len() && t.by_word[i].0 == w {
+            let k = t.by_word[i].1
+            if t.rules[k].fits(a) { return .Some(t.rules[k].pattern.clone()) }
+            i += 1
+        }
+    }
+    for k in t.others { if t.rules[k].fits(a) { return .Some(t.rules[k].pattern.clone()) } }
+    .None
+}
+
+/// The longest word that has to be in every address that fits: one with other signs around it.
+priv fn word_in(pattern: [u8]) -> Option<u64> {
+    let (best, from, i) = (0u64, 0u64, 0u64)
+    while i < pattern.len {
+        let start = i
+        while i < pattern.len && is_in_word(pattern[i]) { i += 1 }
+        if i - start > std.num.max(best, 1) && start > 0 && pattern[start - 1] != '*' && i < pattern.len && pattern[i] != '*' && !is_common(pattern[start..i]) {
+            best = i - start
+            from = start
+        }
+        i += 1
+    }
+    if best == 0 { .None } else { .Some(page.name_mark(0, pattern[from..from + best])) }
+}
+
+/// These are in too many addresses to look for a rule by them.
+priv fn is_common(word: [u8]) -> bool { std.bytes.eq(word, b"https") || std.bytes.eq(word, b"http") || std.bytes.eq(word, b"www") || std.bytes.eq(word, b"com") }
+
+priv fn ListTable.push(mut t: ListTable, move r: ListRule) {
+    let k = t.rules.len().to_u32()
+    if word_in(r.pattern) is .Some(w) { t.by_word.push((w, k)) } else { t.others.push(k) }
+    t.rules.push(move r)
+}
+
+/// The rule that leaves a request out, or nothing. `is_own`: the page of the tab is of the same website, so that being on the list with all of it doesn't count.
+fn Lists.leaves_out(l: Lists, a: ListAsk, is_own: bool = false) -> Option<str> {
+    let name = (if is_own { .None } else { l.host_in(a) }) ?? l.blocks.find(a) ?? return .None
+    if l.lets.find(a).is_some() { .None } else { .Some(name) }
+}
+
+/// The name of the host, or of one around it, that is on a list as a whole.
+fn Lists.host_in(l: Lists, a: ListAsk) -> Option<str> {
+    let address: [u8] = a.address
+    for i in a.from..a.to {
+        if i > a.from && address[i - 1] != '.' { continue }
+        let mark = page.name_mark('/', address[i..a.to])
+        if page.has_mark(l.hosts, mark) || a.is_far && page.has_mark(l.far_hosts, mark) { return .Some(a.address[i..a.to].clone()) }
+    }
+    .None
+}
+
+/// Whether requests like this one are let through, or a page is let off: `PAGE_HAS_ALL` and the like.
+fn Lists.lets(l: Lists, a: ListAsk) -> bool { l.lets.find(a).is_some() }
+
+fn Lists.is_empty(l: Lists) -> bool { l.hosts.is_empty() && l.blocks.rules.is_empty() }
+
+/// The marks of a host and of all names around it: `news.example.com`, `example.com`, `com`, and 0.
+priv fn marks_of(host: str) -> Vec<u64> {
+    let all: [u8] = host
+    let out: Vec<u64> = [0]
+    for i in 0..all.len { if i == 0 || all[i - 1] == '.' { out.push(page.name_mark('/', all[i..])) } }
+    out
+}
+
+priv fn selectors_at(rules: Vec<HidingRule>, by: Vec<(u64, u32)>, host: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for mark in marks_of(host) {
+        let i = first_at(by, mark)
+        while i < by.len() && by[i].0 == mark {
+            let r: view HidingRule = rules[by[i].1]
+            if counts_at(r.sites, ',', host) { out.push(r.selector.clone()) }
+            i += 1
+        }
+    }
+    out
+}
+
+/// What is hidden on a website: a stylesheet, and the names that hide something if they come up. `has_general`: not only what is meant for it.
+fn Lists.hidden_at(l: Lists, host: str, has_general: bool) -> (str, Vec<u64>) {
+    let (some, shown): (Vec<str>, Set<str>) = (selectors_at(l.hides, l.hides_at, host), Set.new())
+    for x in selectors_at(l.shows, l.shows_at, host) { let _ = shown.insert(x.clone()) }
+    let out = ""
+    for x in some { if !shown.contains(x) { out.push(page.hiding_rule(x)) } }
+    if !has_general { return (out, []) }
+    for x in l.general { if !shown.contains(x) { out.push(page.hiding_rule(x)) } }
+    let names = l.names.clone()
+    if !shown.is_empty() {
+        let marks = [mark_of_selector(x) ?? 0 for x in shown.items_view()]
+        names.retain({ m => !marks.contains(m) })
+    }
+    (out, names)
+}
+
+/// The mark of `.name` or `#name` with nothing else.
+priv fn mark_of_selector(selector: str) -> Option<u64> {
+    let all: [u8] = selector
+    if all.len < 2 || !(all[0] is '.' | '#') || all[1] >= '0' && all[1] <= '9' { return .None }
+    for c in all[1..] { if !(std.text.is_ascii_alnum(c) || c is '-' | '_') { return .None } }
+    .Some(page.name_mark(all[0], all[1..]))
+}
+
+/// Reads these lists.
+fn lists_in(texts: [str]) -> Lists {
+    let l = Lists {}
+    for text in texts {
+        let all: [u8] = text
+        let i: u64 = 0
+        while i < all.len {
+            let end = std.bytes.find_byte(all, i, all.len, '\n')
+            if end - i <= MOST_LINE { l.read_line(text[i..end].trim()) }
+            i = end + 1
+        }
+    }
+    l.names.sort()
+    l.hosts.sort()
+    l.far_hosts.sort()
+    l.blocks.by_word.sort_by { a, b => a.0.cmp(b.0) }
+    l.lets.by_word.sort_by { a, b => a.0.cmp(b.0) }
+    l.hides_at.sort_by { a, b => a.0.cmp(b.0) }
+    l.shows_at.sort_by { a, b => a.0.cmp(b.0) }
+    l
+}
+
+priv fn Lists.read_line(mut l: Lists, line: str) {
+    if line == "" || line.starts_with("!") || line.starts_with("[") { return }
+    // `##` and `#@#` hide and show. What has other signs between is for blockers that can do more.
+    let at = line.find("#") ?? line.len()
+    while at < line.len() {
+        let rest = line[at..]
+        if rest.starts_with("##") { return l.read_hiding(line[..at].clone(), rest[2..].clone(), true) }
+        if rest.starts_with("#@#") { return l.read_hiding(line[..at].clone(), rest[3..].clone(), false) }
+        if ["#?#", "#$#", "#%#", "#@?#", "#@$#", "#@%#", "#$?#", "#@$?#"].any({ x => rest.starts_with(x) }) { return }
+        at = line.find_from("#", at + 1) ?? line.len()
+    }
+    l.read_request(line)
+}
+
+priv fn Lists.read_hiding(mut l: Lists, sites: str, selector: str, hides: bool) {
+    let selector = selector.trim().clone()
+    if selector == "" || ["+js", "^"].any({ x => selector.starts_with(x) }) || ["{", "}", "/*", "\\", ":-abp-", ":style("].any({ x => selector.contains(x) }) { return }
+    let sites = std.text.lower(sites).trim().clone()
+    if sites == "" && hides {
+        if mark_of_selector(selector) is .Some(mark) { l.names.push(mark) } else { l.general.push(selector) }
+        return
+    }
+    let k = (if hides { l.hides.len() } else { l.shows.len() }).to_u32()
+    let marks = [page.name_mark('/', std.bytes.of_str(x.trim())) for x in sites.split(",") if !x.trim().starts_with("~") && x.trim() != ""]
+    if marks.is_empty() { marks = [0] }
+    for mark in marks { if hides { l.hides_at.push((mark, k)) } else { l.shows_at.push((mark, k)) } }
+    let r = HidingRule { sites, selector }
+    if hides { l.hides.push(r) } else { l.shows.push(r) }
+}
+
+/// What an option of a rule says about the requests that it is for.
+priv fn kinds_of(name: str) -> u32 {
+    match name {
+        "script" => FOR_SCRIPT, "image" | "background" => FOR_IMAGE, "stylesheet" | "css" => FOR_STYLE, "xmlhttprequest" | "xhr" => FOR_FETCH, "subdocument" | "frame" => FOR_FRAME, "font" => FOR_FONT,
+        "media" => FOR_MEDIA, "websocket" => FOR_SOCKET, "ping" | "beacon" => FOR_PING, "other" | "object" | "object-subrequest" => FOR_OTHER, "popup" | "popunder" => FOR_TAB,
+        "generichide" | "ghide" => PAGE_SHOWS_GENERAL, "elemhide" | "ehide" => PAGE_SHOWS_ALL, "document" | "doc" => PAGE_HAS_ALL, "all" => ANY_REQUEST, _ => 0
+    }
+}
+
+priv fn Lists.read_request(mut l: Lists, line: str) {
+    let is_let = line.starts_with("@@")
+    let pattern = std.text.lower(line[if is_let { 2 } else { 0 }..])
+    let (kinds, not, whose, sites): (u32, u32, Whose, str) = (0, 0, .Any, "")
+    if (try pattern.rfind("$")) is .Ok(at) {
+        for option in pattern[at + 1..].clone().split(",") {
+            let is_not = option.starts_with("~")
+            let name = option[if is_not { 1 } else { 0 }..].clone()
+            if kinds_of(name) != 0 { if is_not { not |= kinds_of(name) } else { kinds |= kinds_of(name) } }
+            else if name is "third-party" | "3p" { whose = if is_not { .Own } else { .Others } }
+            else if name is "first-party" | "1p" { whose = if is_not { .Others } else { .Own } }
+            else if name.starts_with("domain=") && !is_not { sites = name[7..].clone() }
+            else if name.starts_with("redirect=") || name is "important" | "match-case" | "" { continue }
+            // Without what it says there it would leave out more than it means.
+            else { return }
+        }
+        pattern = pattern[..at].clone()
+    }
+    if kinds == 0 { kinds = ANY_REQUEST ^ not & ANY_REQUEST }
+    let most = if is_let { ANY_REQUEST | PAGE_SHOWS_GENERAL | PAGE_SHOWS_ALL | PAGE_HAS_ALL } else { ANY_REQUEST }
+    if kinds & most == 0 || pattern.len() > 1 && pattern.starts_with("/") && pattern.ends_with("/") { return }
+    let (from, to) = (0u64, pattern.len())
+    while from < to && pattern.byte(from) == '*' { from += 1 }
+    while to > from && pattern.byte(to - 1) == '*' { to -= 1 }
+    pattern = pattern[from..to].clone()
+    // It would be about everything.
+    if sites == "" && (pattern.len() < 3 || !std.bytes.of_str(pattern).any({ c => std.text.is_ascii_alnum(c) })) { return }
+    if !is_let && sites == "" && kinds == ANY_REQUEST && whose != .Own && pattern.starts_with("||") && pattern.ends_with("^") {
+        let name: [u8] = pattern[2..pattern.len() - 1]
+        if name.len > 0 && name.all({ c => std.text.is_ascii_alnum(c) || c is '-' | '.' | '_' }) {
+            let mark = page.name_mark('/', name)
+            return if whose == .Any { l.hosts.push(mark) } else { l.far_hosts.push(mark) }
+        }
+    }
+    let r = ListRule { pattern, kinds: kinds & most, whose, sites }
+    if is_let { l.lets.push(move r) } else { l.blocks.push(move r) }
+}

@@ -368,6 +368,7 @@ pub fn open(move options: hemo.Options, addresses: [str], move wishes: hemo.wind
             if again { shells[0].reopen(mut b, calm) }
         }
         b.look_for_newer()
+        b.look_for_lists()
         read(mut shells, mut d, mut b)
         b.look_at(ends)
         go_on(mut shells, mut d, mut b, has_agents, { mut b, move n =>

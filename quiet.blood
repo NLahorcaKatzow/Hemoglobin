@@ -1,5 +1,6 @@
 /// "Block ads and trackers": what pages want from companies that show ads or follow people from website to website is left out, until the user turns
-/// that off or allows it on a website. Only their own tabs have it: agents and test suites see what a website does. `quiet_names.blood` has the names.
+/// that off or allows it on a website. Only their own tabs have it: agents and test suites see what a website does. `quiet_names.blood` has the names,
+/// and `quiet_lists.blood` reads the lists of others, which also say what to hide.
 /// The profile has the text file `quiet`: `on` or `off`, and below that the websites that may have all of it.
 namespace hemo
 
@@ -84,6 +85,7 @@ pub fn Browser.quiet(b: Browser) -> str { if !b.may_quiet() { "" } else if b.pro
 pub fn Browser.set_quiet(mut b: Browser, on: bool) needs { Machine } {
     b.profile.quiet.is_on = on
     b.save_quiet()
+    b.look_for_lists()
     b.news.push(.Tabs)
 }
 
@@ -124,21 +126,56 @@ priv fn Browser.save_quiet(mut b: Browser) needs { Machine } {
     b.keep("${b.profile.folder}/quiet", std.bytes.of_str(std.text.join(lines, "")))
 }
 
-/// Whether what page `number` asks for is left out. Then the log of its requests says so, and the page hears no more than that it failed. What the
-/// website in the tab has itself is never left out.
+/// The page of the tab around a page, unless nothing is left out there: because an agent sees what a website does, but not with the cookies of the
+/// user, or because the user or the lists allow all of it.
+fn Browser.quiet_top(b: Browser, number: u32) -> Option<u64> {
+    if !b.profile.quiet.is_on || !b.may_quiet() { return .None }
+    // Its tab may have closed already, and a service worker has none.
+    let top = b.page(number)?
+    while b.pages[top].role is .Child(around) { top = b.page(around)? }
+    if b.pages[top].role is .Tab(id) | .Resting(id) && b.tab(id) is .Some(t) && !is_ours(b.tabs[t].user) { return .None }
+    if b.profile.quiet.but.contains(website_of(b.pages[top].url)) || b.lists.lets(ListAsk.new(b.pages[top].url, "", false, PAGE_HAS_ALL)) { return .None }
+    .Some(top)
+}
+
+/// The host that counts for what a page asks for. A frame without an address of its own goes by the page around it.
+priv fn Browser.asking_host(b: Browser, number: u32) -> str {
+    let i = b.page(number) ?? return ""
+    while !b.pages[i].url.starts_with("http") && b.pages[i].role is .Child(around) { i = b.page(around) ?? return "" }
+    host_named(b.pages[i].url)
+}
+
+priv fn host_named(address: str) -> str { (url.parse(address, .None) catch { url.BadUrl { .. } => return "" }).host ?? "" }
+
+/// What the lists call a request for this.
+priv fn kind_for(purpose: page.Purpose, address: str) -> u32 {
+    if address.starts_with("ws") { return FOR_SOCKET }
+    match purpose { .Document => FOR_FRAME, .Script => FOR_SCRIPT, .Style => FOR_STYLE, .Image => FOR_IMAGE, .Font => FOR_FONT, .Media | .Track => FOR_MEDIA, .Fetch | .Json | .Text => FOR_FETCH, .Other => FOR_PING | FOR_OTHER }
+}
+
+/// Whether what page `number` asks for is left out. Then the log of its requests says so, and the page hears no more than that it failed. Our own names
+/// and the hosts in the lists don't count at their own website.
 fn Browser.leaves_out(mut b: Browser, number: u32, address: str, method: str, purpose: page.Purpose) -> bool {
-    if !b.profile.quiet.is_on || !b.may_quiet() { return false }
-    let name = listed(address) ?? return false
-    // The page around all others. Its tab may have closed already, and a service worker has none.
-    let top = b.page(number) ?? return false
-    while b.pages[top].role is .Child(around) { top = b.page(around) ?? return false }
-    // Agents see what a website does, but not with the cookies of the user.
-    if b.pages[top].role is .Tab(id) | .Resting(id) && b.tab(id) is .Some(t) && !is_ours(b.tabs[t].user) { return false }
-    let site = website_of(b.pages[top].url)
-    if site == website_of(address) || b.profile.quiet.but.contains(site) { return false }
+    let ours = listed(address)
+    if ours.is_none() && b.lists.is_empty() { return false }
+    let top = b.quiet_top(number) ?? return false
+    let is_own = website_of(b.pages[top].url) == website_of(address)
+    let name = if is_own { .None } else { ours }
+    if !b.lists.is_empty() {
+        let by = b.asking_host(number)
+        let ask = ListAsk.new(address, by, url.registered(by) != website_of(address), kind_for(purpose, address))
+        name = if name.is_none() { b.lists.leaves_out(ask, is_own) } else if b.lists.lets(ask) { .None } else { name }
+    }
+    let .Some(why) = name else { return false }
     b.pages[top].left_out = b.pages[top].left_out.saturating_add(1)
-    b.net.log_refused(number, method, address, purpose, "${page.LEFT_OUT}: $name is on the list")
+    b.net.log_refused(number, method, address, purpose, "${page.LEFT_OUT}: ${cut(why, 200)} is on the list")
     true
+}
+
+/// What page `number` hides at this address: `Lists.hidden_at`.
+fn Browser.hidden_for(b: Browser, number: u32, address: str) -> (str, Vec<u64>) {
+    if b.lists.is_empty() || !address.starts_with("http") || b.quiet_top(number).is_none() || b.lists.lets(ListAsk.new(address, "", false, PAGE_HAS_ALL | PAGE_SHOWS_ALL)) { return ("", []) }
+    b.lists.hidden_at(host_named(address), !b.lists.lets(ListAsk.new(address, "", false, PAGE_SHOWS_GENERAL)))
 }
 
 priv const SOME: str = "ads.example\nads.example.org /x\nbad-ads.example\nexample.com /tr /pixel/ /a.js\nm.example.net\nmost.example -/js/look.js -/ask\nz.example\n"

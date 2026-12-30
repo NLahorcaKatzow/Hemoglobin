@@ -1,0 +1,56 @@
+/// What the user wants no page to show, such as ads: the browser says what. Most of it is thousands of names for classes and ids, of which a page has
+/// a few at the most. So the page looks each name up as it comes into the document, and only those that are on the list get a rule.
+namespace page
+
+struct Hidden {
+    /// The stylesheet so far, and the marks of the names that go into it once they come up, in order.
+    rules: str = ""
+    names: Vec<u64> = []
+    /// So many words of the document were looked up.
+    seen: u64 = 0
+    is_new: bool = false
+}
+
+/// A number for a name with a sign before it: `.` for classes, `#` for ids, and whatever else somebody wants to find in a list.
+@overflow(wrap)
+pub fn name_mark(sign: u8, name: [u8]) -> u64 {
+    let h = (0xCBF2_9CE4_8422_2325u64 ^ sign.to_u64()) * 0x100_0000_01B3
+    for x in name { h = (h ^ x.to_u64()) * 0x100_0000_01B3 }
+    h
+}
+
+/// Whether a mark is in this list, which is in order.
+pub fn has_mark(all: [u64], mark: u64) -> bool {
+    let (from, to) = (0u64, all.len)
+    while from < to {
+        let i = from + (to - from) / 2
+        if all[i] < mark { from = i + 1 } else { to = i }
+    }
+    from < all.len && all[from] == mark
+}
+
+/// The rule that hides what fits. Each has its own, as one that nobody can read would take those beside it along.
+pub fn hiding_rule(selector: str) -> str { "$selector{display:none!important}\n" }
+
+fn Page.begin_hiding(mut p: Page) { p.unwanted = Hidden { rules: std.mem.take(mut p.opening.hides), names: std.mem.take(mut p.opening.hidden_names), is_new: true } }
+
+/// Looks up the names that came into the document since the last time.
+// shortcut: a name that got the number of one that is gone isn't seen, count what `Words` takes in if pages with more than 10,000 names show ads
+fn Page.hide_names(mut p: Page) {
+    let count = p.dom.words.len()
+    if !p.unwanted.is_new && (p.unwanted.names.is_empty() || count <= p.unwanted.seen) { return }
+    let came: Vec<str> = []
+    if !p.unwanted.names.is_empty() {
+        for i in std.num.min(p.unwanted.seen, count)..count {
+            let word = dom.Word { id: i.to_u32() }
+            for (sign, before) in [('.', "."), ('#', "#")] {
+                if has_mark(p.unwanted.names, name_mark(sign, p.dom.words.text(word))) { came.push(hiding_rule("$before${p.dom.words.text(word)}")) }
+            }
+        }
+    }
+    p.unwanted.seen = count
+    let is_new = std.mem.replace(mut p.unwanted.is_new, false) && p.unwanted.rules != ""
+    if came.is_empty() && !is_new { return }
+    p.unwanted.rules.push(std.text.join(came, ""))
+    p.css.hide(mut p.dom, p.unwanted.rules.clone())
+}

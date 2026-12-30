@@ -1,0 +1,82 @@
+namespace hemo
+
+priv fn asks_for(address: str, by: str = "news.example", kinds: u32 = FOR_SCRIPT) -> ListAsk { ListAsk.new(address, by, !address.contains(by), kinds) }
+
+priv const LINES: str = r"[Adblock Plus 2.0]
+! Title: some
+||ads.example^
+||far.example^$third-party
+||paths.example/tr/*/pixel.
+/banner/ads.$image,~third-party
+-ad-300x250.
+&adserver=$domain=a.example|~b.a.example|c.example
+|https://start.example/x|
+swf|
+||wide.example^$script,popup
+||only.example^$popup
+||odd.example^$csp=script-src
+/regex[0-9]+/
+*
+||caps.EXAMPLE/Ad.js$~image
+/stat?id=*&ref=$xmlhttprequest
+@@||ads.example/fine.js$script,domain=news.example
+@@||whole.example^$document
+@@||general.example^$generichide
+@@||all.example^$elemhide
+"
+
+test "requests that the lists leave out" {
+    let l = lists_in([LINES])
+    for (address, by, kinds, is_out) in [
+        ("https://ads.example/x.js", "news.example", FOR_SCRIPT, true), ("https://a.b.ADS.example:80/?x", "news.example", FOR_IMAGE, true), ("https://bads.example/", "news.example", FOR_IMAGE, false), ("https://ads.example.com/", "news.example", FOR_IMAGE, false),
+        ("https://x.example/?https://ads.example/", "news.example", FOR_IMAGE, false),
+        ("https://ads.example/fine.js", "news.example", FOR_SCRIPT, false), ("https://ads.example/fine.js", "www.news.example", FOR_SCRIPT, false), ("https://ads.example/fine.js", "news.example", FOR_IMAGE, true), ("https://ads.example/fine.js", "old.example", FOR_SCRIPT, true),
+        ("https://far.example/", "news.example", FOR_FONT, true), ("https://cdn.far.example/", "far.example", FOR_FONT, false),
+        ("https://paths.example/tr/1/2/pixel.gif", "news.example", FOR_IMAGE, true), ("https://www.paths.example/tr/x/pixel.", "news.example", FOR_IMAGE, true), ("https://paths.example/tr/pixel.gif", "news.example", FOR_IMAGE, false), ("https://paths.example/", "news.example", FOR_IMAGE, false),
+        ("https://news.example/banner/ads.gif", "news.example", FOR_IMAGE, true), ("https://news.example/banner/ads.js", "news.example", FOR_SCRIPT, false), ("https://x.example/banner/ads.gif", "news.example", FOR_IMAGE, false),
+        ("https://x.example/a-ad-300x250.png", "news.example", FOR_IMAGE, true), ("https://x.example/ad-300x250.png", "news.example", FOR_IMAGE, false),
+        ("https://x.example/?a&adserver=1", "a.example", FOR_FETCH, true), ("https://x.example/?a&adserver=1", "b.a.example", FOR_FETCH, false), ("https://x.example/?a&adserver=1", "x.b.a.example", FOR_FETCH, false), ("https://x.example/?a&adserver=1", "d.c.example", FOR_FETCH, true), ("https://x.example/?a&adserver=1", "e.example", FOR_FETCH, false),
+        ("https://start.example/x", "news.example", FOR_FETCH, true), ("https://start.example/xy", "news.example", FOR_FETCH, false), ("https://y.example/https://start.example/x", "news.example", FOR_FETCH, false),
+        ("https://y.example/a.swf", "news.example", FOR_OTHER, true), ("https://y.example/a.swf?", "news.example", FOR_OTHER, false),
+        ("https://wide.example/", "news.example", FOR_SCRIPT, true), ("https://wide.example/", "news.example", FOR_IMAGE, false), ("https://only.example/", "news.example", FOR_SCRIPT, false), ("https://odd.example/", "news.example", FOR_SCRIPT, false),
+        ("https://x.example/regex12", "news.example", FOR_SCRIPT, false), ("https://caps.example/ad.JS", "news.example", FOR_SCRIPT, true), ("https://caps.example/ad.js", "news.example", FOR_IMAGE, false),
+        ("https://x.example/stat?id=7&a=b&ref=u", "news.example", FOR_FETCH, true), ("https://x.example/stat?id=7&a=b", "news.example", FOR_FETCH, false),
+        ("", "", FOR_SCRIPT, false), ("https://", "", FOR_SCRIPT, false), ("ä://ß/€", "ü", FOR_SCRIPT, false),
+    ] { assert "$address by $by for $kinds: ${l.leaves_out(ListAsk.new(address, by, website(address) != website(by), kinds)).is_some()}" == "$address by $by for $kinds: $is_out" }
+    assert l.lets(asks_for("https://www.whole.example/a", "", PAGE_HAS_ALL)) && !l.lets(asks_for("https://www.whole.example/a", "", PAGE_SHOWS_GENERAL)) && !l.lets(asks_for("https://ads.example/", "", PAGE_HAS_ALL))
+    assert l.lets(asks_for("https://general.example/", "", PAGE_SHOWS_GENERAL)) && l.lets(asks_for("https://all.example/", "", PAGE_SHOWS_ALL))
+    assert !l.is_empty() && lists_in(["", "!\n\n##\n@@\n$\n||^\n~\n#@#\n,##.a\n"]).is_empty()
+}
+
+/// The last two names of a host, which will do here.
+priv fn website(address: str) -> str {
+    let a = ListAsk.new(address, "", false, 0)
+    let parts = a.address[a.from..a.to].clone().split(".")
+    if parts.len() < 2 { "" } else { "${parts[parts.len() - 2]}.${parts[parts.len() - 1]}" }
+}
+
+/// The selectors that hide something on a host.
+priv fn hidden(l: Lists, host: str, has_general: bool) -> str { l.hidden_at(host, has_general).0.replace("{display:none!important}", "").replace("\n", " ") }
+
+test "what the lists hide" {
+    let l = lists_in([r"##.ad-box
+###Top_ad
+##.7up
+##a[href*='ads.example']
+news.example,~old.news.example##.sponsor
+news.example##div:has(> .ad)
+~news.example##.elsewhere
+shop.example#@#.ad-box
+shop.example#@#a[href*='ads.example']
+news.example#?#div:-abp-has(.x)
+news.example##+js(set, a, b)
+news.example##.x{color:red}
+news.example##^script
+"])
+    assert hidden(l, "other.example", true) == ".elsewhere .7up a[href*='ads.example'] "
+    assert hidden(l, "www.news.example", true) == ".sponsor div:has(> .ad) .7up a[href*='ads.example'] " && hidden(l, "old.news.example", false) == "div:has(> .ad) "
+    assert hidden(l, "shop.example", true) == ".elsewhere .7up "
+    let (all, some) = (l.hidden_at("news.example", true).1, l.hidden_at("shop.example", true).1)
+    assert all.len() == 2 && page.has_mark(all, page.name_mark('.', b"ad-box")) && page.has_mark(all, page.name_mark('#', b"Top_ad")) && !page.has_mark(all, page.name_mark('#', b"ad-box")) && !page.has_mark(all, page.name_mark('#', b"top_ad"))
+    assert some.len() == 1 && page.has_mark(some, page.name_mark('#', b"Top_ad")) && l.hidden_at("news.example", false).1.is_empty()
+}

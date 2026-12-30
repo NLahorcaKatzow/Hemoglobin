@@ -15,6 +15,8 @@ pub struct Cascade {
     priv known_sheets: Map<u64, u32>
     /// Whose sheets they are.
     pub owned: Vec<Owned>
+    /// The sheet with what the user wants to have hidden in the document, or `NOTHING`. No script finds it.
+    hides: u32 = NOTHING
     priv kept: Vec<Kept> = []
     /// Which set counts of those with a title. See `note_set`.
     priv set: str = ""
@@ -573,6 +575,23 @@ pub fn Cascade.go_on(mut k: Cascade, i: u32) -> bool {
     k.node = node
     k.inside = if by is .Some(x) { x.to_u32() } else { NOTHING }
     true
+}
+
+/// Hides what these rules say, in the place of those before. Shadow trees show all they have.
+priv fn Cascade.hide(mut k: Cascade, mut c: Css, mut d: dom.Dom, source: str) {
+    k.start(mut c, mut d)
+    if k.hides != NOTHING { k.drop_sheet(k.hides) }
+    k.node = dom.NONE
+    k.inside = NOTHING
+    let s = k.read_sheet(mut c, mut d, source, "")
+    k.hides = k.put_sheet(move s)
+    k.changed = true
+}
+
+pub fn Css.hide(mut c: Css, mut d: dom.Dom, source: str) {
+    let k = c.take_cascade()
+    k.hide(mut c, mut d, source)
+    c.cascade = move k
 }
 
 /// Keeps a sheet for its first user.

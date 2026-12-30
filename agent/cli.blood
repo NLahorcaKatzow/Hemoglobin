@@ -101,14 +101,19 @@ priv fn help_line(left: str, right: str) -> str { "  $left${" ".repeat(46u64.sat
 /// Runs `args`. The answer is the exit status.
 fn command_line(args: [str]) -> u8 needs { ui.Desk, std.sys.Unix, std.sys.Stdio, std.sys.FsSys, std.tasks.Tasks } {
     let way = Way { session: std.sys.Env.var("HEMO_SESSION") ?? "", view: DEFAULT_VIEW }
+    // On Windows other programs write a link into a line of words, and one with quotation marks could be more than that. So all of it is one address.
+    // Only the profile that opens it can stand before that.
+    let at: u64 = if args.len() > 2 && args[0] == "--profile" { 2 } else { 0 }
+    if args.len() > at + 1 && args[at] == "--link" {
+        if at > 0 { way.profile = args[1].clone() }
+        return show_window(mut way, [std.text.join(args[at + 1..].to_vec(), " ")])
+    }
     // Puppeteer and Playwright start browsers like this.
     if args.find_index({ a => a.starts_with("--remote-debugging-port") }) is .Some(k) {
         let text = if args[k].contains("=") { args[k].split("=")[1].clone() } else if k + 1 < args.len() { args[k + 1].clone() } else { "" }
         let port = std.num.parse_u64(text) ?? 65536
         return if port > 65535 { complain("\"$text\" is no port") } else { driver.serve(own_program(), port.to_u16(), .Some(!args.any({ a => a.starts_with("--headless") }))) }
     }
-    // On Windows other programs write a link into a line of words, and one with quotation marks could be more than that. So all of it is one address.
-    if args.len() > 1 && args[0] == "--link" { return show_window(mut way, [std.text.join(args[1..].to_vec(), " ")]) }
     let words: Vec<str> = []
     let i: u64 = 0
     while i < args.len() {

@@ -156,7 +156,7 @@ priv fn noted(source: str, hides: str = "", hidden_names: Vec<u64> = []) -> str 
     hidden_names.sort()
     let (p, now, said): (page.Page, f64, Vec<str>) = (page.Page.new(), 1.0e12, [])
     p.hear(.Start { view: DEFAULT_VIEW, seed: [1, 2, 3], picture: .Frames, around: .None }, now)
-    p.hear(.Open(page.Opening { url: "https://news.example/", hides, hidden_names, ..page.Opening.blank() }), now)
+    p.hear(.Open(page.Opening { url: "https://news.example/", hides: hides.clone(), hidden_names, ..page.Opening.blank() }), now)
     p.hear(.Head(page.Head { id: 0, url: "https://news.example/", redirected: false, status: 200, status_text: "", headers: [("content-type", "text/html;charset=utf-8")], visibility: .Basic }), now)
     p.hear(.Body { id: 0, data: std.bytes.of_str(source), done: true }, now)
     let end = now + 1000.0

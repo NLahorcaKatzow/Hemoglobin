@@ -70,7 +70,7 @@ priv struct Shell {
     height: u32
     was_wide: f32 = 0.0
     look: Look
-    /// How far the glass is from its edges, in CSS pixels, by the interface, and whether it has some: `Shell.is_clear`.
+    /// How far the glass is from its edges, in CSS pixels, by the interface, and whether it has some: `Shell.glaze`.
     clear: [f32; 4] = [0.0; 4]
     was_clear: bool = false
     /// The user wants it to fill the screen, or something in the page does.
@@ -1153,7 +1153,7 @@ priv fn Shell.tell_frame(mut s: Shell, mut d: Desktop, mut b: hemo.Browser) need
     // macOS has its buttons in our bar, so that needs room for them.
     let accent = d.display.colours().1
     let now = if std.os.target() is .MacOs { "{\"room\":${d.display.buttons(s.w).0},\"large\":$is_large,\"accent\":[${accent >> 16},${accent >> 8 & 0xFF},${accent & 0xFF}]}" }
-        else if std.os.windows() { "{\"buttons\":\":minimize,maximize,close\",\"corner\":true,\"large\":$is_large,\"theme\":${if s.look.theme is .Some(t) { t.text() } else { "null" }},\"clear\":${s.is_clear(d)}}" }
+        else if std.os.windows() { "{\"buttons\":\":minimize,maximize,close\",\"corner\":true,\"large\":$is_large,\"theme\":${if s.look.theme is .Some(t) { t.text() } else { "null" }},\"clear\":${s.is_clear(d)},\"solid\":${d.display.is_spread(s.w)}}" }
         else if is_needed { "{\"buttons\":${quote(s.buttons(d))},\"large\":$is_large}" } else { "null" }
     if std.mem.replace(mut s.framed, now.clone()) != now { s.tell(mut b, "frame", now) }
     s.glaze(mut d)
@@ -1161,12 +1161,13 @@ priv fn Shell.tell_frame(mut s: Shell, mut d: Desktop, mut b: hemo.Browser) need
     d.display.tell_buttons(s.w, high, wide)
 }
 
-/// Whether something shines through the interface: with colours that are made for that, where the display can do it.
+/// Whether the interface looks as if something shines through it: with colours that are made for that, where the display can do it.
 priv fn Shell.is_clear(s: Shell, d: Desktop) -> bool { s.look.theme.is_some() && s.little.is_none() && d.display.has_glass() }
 
-/// Tells the display where, and draws all of the window anew once that is otherwise.
+/// Tells the display where something does, and draws all of the window anew once that is otherwise. Nothing does in one that has all of the screen: with some drivers the mouse
+/// and whatever moves are there twice then.
 priv fn Shell.glaze(mut s: Shell, mut d: Desktop) {
-    let (is_clear, at) = (s.is_clear(d), [(x.clamp(0.0, 10_000.0) * s.scale(d)).round().to_u32() for x in s.clear])
+    let (is_clear, at) = (s.is_clear(d) && !d.display.is_spread(s.w), [(x.clamp(0.0, 10_000.0) * s.scale(d)).round().to_u32() for x in s.clear])
     d.display.glaze(s.w, if is_clear { .Some((desk.Edges { left: at[0], top: at[1], right: at[2], bottom: at[3] }, s.look.dark)) } else { .None })
     if std.mem.replace(mut s.was_clear, is_clear) != is_clear { s.soil_all() }
 }

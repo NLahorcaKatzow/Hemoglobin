@@ -111,6 +111,8 @@ pub const INTERFACE: str = r##"<!DOCTYPE html>
 .clear.side .tab[aria-selected=true] { background: var(--raised); }
 /* At the side there are words on the glass, too. */
 .worn.clear.side { --strip: color-mix(in srgb, var(--under) 65%, transparent) !important; }
+/* Nothing shines through a window that has all of the screen. */
+.worn.clear.solid { --strip: color-mix(in srgb, var(--under) 88%, var(--ink)) !important; }
 .clear.side #bar { --soft: var(--ink); }
 .clear .behind .tab { opacity: 1; }
 .clear:not(.side) .tab::before { display: none; }
@@ -2430,6 +2432,7 @@ hemo.on('frame', f => {
     for (const [name, colour] of Object.entries(f?.theme ?? {})) root.style.setProperty('--of-' + name, colour)
     root.classList.toggle('worn', !!f?.theme)
     root.classList.toggle('clear', !!f?.clear)
+    root.classList.toggle('solid', !!f?.solid)
     root.classList.toggle('framed', !!f)
     root.classList.toggle('large', !!f?.large)
     root.classList.toggle('lights', !!f?.room)

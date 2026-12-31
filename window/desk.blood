@@ -240,6 +240,9 @@ pub fn Display.look(d: Display) -> (bool, bool) { (d.desk.about.dark, d.desk.abo
 /// Whether windows can let through what is behind them, blurred.
 pub fn Display.has_glass(d: Display) -> bool { d.desk.about.glass }
 
+/// Whether the window has all of the screen, or all but the taskbar.
+pub fn Display.is_spread(d: Display, w: Window) -> bool { let a = known(d, w); a.large || a.full }
+
 /// Has this window do so inside of these edges, along which it has the wallpaper, on a dark ground or on a light one. Or it is opaque again.
 pub fn Display.glaze(mut d: Display, w: Window, at: Option<(desk.Edges, bool)>) {
     let k = pane_of(d, w.id) ?? return
